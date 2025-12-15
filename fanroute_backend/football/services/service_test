@@ -1,0 +1,6 @@
+from datetime import date
+from matches import FootballService
+
+
+match_service = FootballService()
+print(match_service.get_league_matches(date(2025, 12, 19), "bl1"))

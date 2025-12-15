@@ -1,0 +1,12 @@
+[project]
+name = "fanroute_backend"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "certifi>=2025.10.5",
+    "django>=5.2.7",
+    "pyhafas>=0.6.1",
+    "python-dotenv>=1.2.1",
+]

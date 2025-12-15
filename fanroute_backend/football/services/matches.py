@@ -1,0 +1,47 @@
+from datetime import datetime, date
+from typing import Optional
+import requests
+
+class FootballService:
+    """
+    Service to fetch football match data.
+    """
+    
+    def __init__(self):
+        self.BASE_URL = "https://api.openligadb.de/"
+        
+        
+    #Test dafür schreiben    
+    def get_league_matches(self, match_date: date, league: str) -> list[dict]:
+        """
+        Fetches football matches for a given date, league, and location.
+
+        Args:
+            match_date (date): The date for which to fetch matches.
+            league (str): The league identifier.
+            location (str): The location identifier.
+        Returns:
+            matches list[dict]: A list of matches with data for each match.
+        """
+        response = requests.get(
+            f"{self.BASE_URL}/getmatchdata/{league}/2025",
+            params={}
+        )
+        response.raise_for_status()
+        
+        matches = response.json()
+        
+        filtered_matches = []
+        for match in matches:
+            match_datetime_str = match.get("matchDateTime", "")
+            if match_datetime_str.startswith(match_date.isoformat()):
+                filtered_matches.append({
+                    "id": match.get("matchID"),
+                    "home_team": match.get("team1", {}).get("teamName"),
+                    "away_team": match.get("team2", {}).get("teamName"),
+                    "kickoff": match_datetime_str
+                })
+        
+        return filtered_matches
+        
+        

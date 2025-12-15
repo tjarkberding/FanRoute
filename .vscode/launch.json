@@ -1,0 +1,22 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+
+        {
+            "name": "Django Tests",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "django",
+            "args": ["test", "transport", "--failfast", "-v", "2"],
+            "django": true,
+            "jinja": true,
+            "justMyCode": true,
+            "cwd": "${workspaceFolder}/fanroute_backend",
+            "cwd": "${workspaceFolder}/fanroute_backend",
+            "env": {
+                "DJANGO_SETTINGS_MODULE": "core.settings",
+                "PYTHONPATH": "${workspaceFolder}/fanroute_backend"
+            },
+        }
+    ]
+}
