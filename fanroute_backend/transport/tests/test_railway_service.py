@@ -9,6 +9,7 @@ class RailwayServiceTestCase(TestCase):
         self.service = RailwayService()
 
     def test_get_journeys_basic(self):
-        journeys = self.service.get_journeys("Berlin", "Munich", results=2)
+        journeys = self.service.get_journeys("Stuttgart", "Munich", results=2) #TODO: auf deutsche Namen testen
+        print(journeys)
         self.assertIsInstance(journeys, list)
         self.assertLessEqual(len(journeys), 2)

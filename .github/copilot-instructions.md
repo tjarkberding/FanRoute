@@ -43,8 +43,8 @@ This file contains concise, actionable guidance for AI coding agents working in 
 5) Integration points & external dependencies
 - **Transport APIs**: 
   - `https://v6.db.transport.rest` (Deutsche Bahn REST API) — all train connection queries go through this API
-- **Football data APIs** (to be integrated):
-  - Potential sources: OpenLigaDB, football-data.org, or similar for German leagues
+- **Football data APIs**:
+  - Source: OpenLigaDB
 - Declared dependencies: see `fanroute_backend/pyproject.toml` (Django, requests, python-dotenv, certifi). Python >= 3.12.
 - Environment: project uses `python-dotenv` (`load_dotenv()` is called in `core/settings.py`) — check for a `.env` (none found during scan). Secret key is currently in settings and DEBUG=True.
 

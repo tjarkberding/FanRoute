@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'transport',
     'football',
+    'encounters'
 ]
 
 MIDDLEWARE = [

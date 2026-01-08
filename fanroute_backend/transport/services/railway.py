@@ -2,10 +2,14 @@ from datetime import datetime
 from typing import Optional
 import requests
 
+from transport.models import Journey
+from transport.services.mapper import JourneyMapper
+
 
 class RailwayService:
     def __init__(self):
         self.BASE_URL = "https://v6.db.transport.rest"
+        self.mapper = JourneyMapper()
 
 
     #Tode: write tests with mocks for the function below
@@ -14,11 +18,10 @@ class RailwayService:
                     destination: str,
                     departure_time: Optional[datetime] = None,
                     arrival_time: Optional[datetime] = None,
-                    results: int = 5):
+                    results: int = 5) -> list[dict]:
         
         start_IBNR = self.__lookup_station_ids(start, limit=1)
         destination_IBNR = self.__lookup_station_ids(destination, limit=1)
-        print(start_IBNR, destination_IBNR)
         params = {
                     "from": start_IBNR[0]["id"],
                     "to": destination_IBNR[0]["id"],
@@ -36,6 +39,15 @@ class RailwayService:
         response = requests.get(f"{self.BASE_URL}/journeys", params=params)
         response.raise_for_status()
         return response.json().get("journeys", [])
+    
+    def get_and_save_journeys(self,
+                              start: str,
+                              destination: str,
+                              departure_time: Optional[datetime] = None,
+                              arrival_time: Optional[datetime] = None,
+                              results: int = 5) -> list[Journey]:
+        api_data = self.get_journeys(start, destination, departure_time, arrival_time, results)
+        return self.mapper.create_journeys(api_data)
 
 
     def __lookup_station_ids(self, name: str, limit: int = 5) -> list[dict]: #ToDo: write tests with mocks for this function

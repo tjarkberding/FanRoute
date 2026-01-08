@@ -23,8 +23,10 @@ class FootballService:
         Returns:
             matches list[dict]: A list of matches with data for each match.
         """
+        season_year = self._get_year_of_season_start(match_date)
+        
         response = requests.get(
-            f"{self.BASE_URL}/getmatchdata/{league}/2025",
+            f"{self.BASE_URL}/getmatchdata/{league}/{season_year}",
             params={}
         )
         response.raise_for_status()
@@ -43,5 +45,11 @@ class FootballService:
                 })
         
         return filtered_matches
+    
+    def _get_year_of_season_start(self, match_date: date) -> int:
+        if match_date.month < 7:
+            return match_date.year - 1
+        else:
+            return match_date.year
         
         
