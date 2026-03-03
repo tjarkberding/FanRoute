@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 import requests
 
@@ -10,6 +10,41 @@ class RailwayService:
     def __init__(self):
         self.BASE_URL = "https://v6.db.transport.rest"
         self.mapper = JourneyMapper()
+
+    def get_or_fetch_journeys(
+        self,
+        origin: str,
+        destination: str,
+        earliest_arrival: datetime,
+        latest_arrival: datetime,
+        max_results: int = 3,
+    ) -> list[Journey]:
+        existing = Journey.objects.filter(
+            origin__name__icontains=origin,
+            destination__name__icontains=destination,
+            arrival_time__gte=earliest_arrival,
+            arrival_time__lte=latest_arrival,
+        ).order_by("-arrival_time")
+
+        if existing.count() >= max_results:
+            return list(existing[:max_results])
+
+        needed = max_results - existing.count()
+        api_journeys = self.get_and_save_journeys(
+            start=origin,
+            destination=destination,
+            arrival_time=latest_arrival,
+            results=needed,
+        )
+
+        return list(
+            Journey.objects.filter(
+                origin__name__icontains=origin,
+                destination__name__icontains=destination,
+                arrival_time__gte=earliest_arrival,
+                arrival_time__lte=latest_arrival,
+            ).order_by("-arrival_time")[:max_results]
+        )
 
 
     #Tode: write tests with mocks for the function below
