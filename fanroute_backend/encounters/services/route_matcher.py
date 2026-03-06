@@ -7,8 +7,8 @@ from transport.services.railway import RailwayService
 from encounters.models import AwayTrip
 
 
-def find_away_route_for_match(match_id: int) -> list[Journey]:
-    match = Match.objects.select_related('home_team', 'away_team').get(id=match_id)
+def find_away_routes_for_match(match_id: int) -> list[Journey]:
+    match = Match.objects.select_related("home_team", "away_team").get(id=match_id)
     origin = match.away_team.hometown
     destination = match.home_team.hometown
     kickoff = match.kickoff
@@ -27,7 +27,7 @@ def find_away_route_for_match(match_id: int) -> list[Journey]:
 
     with transaction.atomic():
         away_trip, _ = AwayTrip.objects.get_or_create(
-            team=match.away_team.name,
+            match=match,
             origin=origin,
             destination=destination,
         )
