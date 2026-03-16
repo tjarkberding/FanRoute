@@ -167,8 +167,6 @@ Each app has: `models.py`, `views.py`, `admin.py`, `migrations/`, `services/`.
 - `football/services/mapper.py` has hardcoded `team_to_city` for Bundesliga only.
 - No API endpoints wired up yet.
 - `requests` should be added as explicit dependency in `pyproject.toml`.
-- Tests for `football` and `encounters` apps are empty.
-- `football/services/service_test` (no `.py`) is not integrated into test suite.
 
 **Agents should NOT claim these features are complete.**
 

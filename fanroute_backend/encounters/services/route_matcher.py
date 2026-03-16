@@ -13,7 +13,7 @@ def find_away_routes_for_match(match_id: int) -> list[Journey]:
     destination = match.home_team.hometown
     kickoff = match.kickoff
 
-    earliest_arrival = kickoff - timedelta(hours=1)
+    earliest_arrival = kickoff - timedelta(hours=3)
     latest_arrival = kickoff
 
     railway_service = RailwayService()

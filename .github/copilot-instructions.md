@@ -103,7 +103,8 @@ This file contains concise, actionable guidance for AI coding agents working in 
 - `football/services/mapper.py` has a hardcoded `team_to_city` dict for Bundesliga clubs; other leagues/teams will map to `"Unknown"`.
 - No API endpoints (views/URLs) are wired up yet beyond the Django admin.
 - `requests` should be added as an explicit dependency in `pyproject.toml`.
-- Tests for `football` and `encounters` apps are empty stubs.
+- Tests for `football` and `transport` apps have been fully implemented.
+- Tests include mocked unit tests, database coverage, and optional integration tests for real-world scenarios.
 - `football/services/service_test` (no `.py` ext) is a quick local runner, not integrated into the test suite.
 
 If anything here is unclear or you want more detail, tell me which area to expand.
