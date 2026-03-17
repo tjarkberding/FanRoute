@@ -3,43 +3,63 @@ from django.core.exceptions import ValidationError
 
 
 class Encounter(models.Model):
-    leg_a = models.ForeignKey(
-        "transport.leg", on_delete=models.CASCADE, related_name="encounters_as_a"
-    )
+    """Represents a shared train segment between two journeys (one or more consecutive legs)."""
 
-    leg_b = models.ForeignKey(
-        "transport.leg", on_delete=models.CASCADE, related_name="encounters_as_b"
+    journey_a = models.ForeignKey(
+        "transport.Journey", on_delete=models.CASCADE, related_name="encounters_as_a"
     )
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["leg_a", "leg_b"], name="unique_encounter_pair"
-            )
-        ]
+    journey_b = models.ForeignKey(
+        "transport.Journey", on_delete=models.CASCADE, related_name="encounters_as_b"
+    )
 
     def clean(self):
-        if self.leg_a.journey == self.leg_b.journey:
-            raise ValidationError(
-                "Encounter must involve legs from different journeys."
-            )
+        if self.journey_a_id == self.journey_b_id:
+            raise ValidationError("Encounter must involve different journeys.")
+        self._reorder_journeys_based_on_pk()
 
-        self.__reorder_legs_based_on_pk()
-
-    def __reorder_legs_based_on_pk(self):
-        if self.leg_a.pk and self.leg_b.pk and self.leg_a.pk > self.leg_b.pk:
-            self.leg_a, self.leg_b = self.leg_b, self.leg_a
+    def _reorder_journeys_based_on_pk(self):
+        if (
+            self.journey_a_id
+            and self.journey_b_id
+            and self.journey_a_id > self.journey_b_id
+        ):
+            self.journey_a, self.journey_b = self.journey_b, self.journey_a
 
     def save(self, *args, **kwargs):
         self.clean()
         super().save(*args, **kwargs)
 
     def __str__(self):
-        trip_a = self.leg_a.journey.away_trips.first()
-        trip_b = self.leg_b.journey.away_trips.first()
+        trip_a = self.journey_a.away_trips.first()
+        trip_b = self.journey_b.away_trips.first()
         team_a = trip_a.match.away_team.name if trip_a else "?"
         team_b = trip_b.match.away_team.name if trip_b else "?"
-        return f"{team_a} ↔ {team_b} ({self.leg_a.origin} → {self.leg_a.destination})"
+
+        first_leg = self.encounter_legs.first()
+        if first_leg:
+            return f"{team_a} ↔ {team_b} ({first_leg.leg_a.origin} → {first_leg.leg_a.destination})"
+        return f"{team_a} ↔ {team_b}"
+
+
+class EncounterLeg(models.Model):
+    """A single leg pair within an encounter (consecutive legs form one encounter)."""
+
+    encounter = models.ForeignKey(
+        Encounter, on_delete=models.CASCADE, related_name="encounter_legs"
+    )
+    leg_a = models.ForeignKey(
+        "transport.Leg", on_delete=models.CASCADE, related_name="encounter_legs_as_a"
+    )
+    leg_b = models.ForeignKey(
+        "transport.Leg", on_delete=models.CASCADE, related_name="encounter_legs_as_b"
+    )
+    sequence = models.PositiveIntegerField()
+
+    class Meta:
+        ordering = ["encounter", "sequence"]
+
+    def __str__(self):
+        return f"Leg {self.sequence}: {self.leg_a.origin} → {self.leg_a.destination}"
 
 
 class AwayTrip(models.Model):
