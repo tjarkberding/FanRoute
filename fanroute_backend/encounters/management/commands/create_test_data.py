@@ -3,9 +3,9 @@ from datetime import datetime, timezone
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from encounters.models import AwayTrip, Encounter, EncounterLeg
+from encounters.models import Encounter, EncounterLeg
 from football.models import Team, Match
-from transport.models import Station, Journey, Leg
+from transport.models import Station, Journey, Leg, Trip
 
 
 class Command(BaseCommand):
@@ -46,10 +46,8 @@ class Command(BaseCommand):
         test_matches = Match.objects.filter(external_id__in=test_external_ids)
 
         # Delete encounters related to test data
-        test_away_trips = AwayTrip.objects.filter(match__in=test_matches)
-        test_journeys = Journey.objects.filter(
-            away_trips__in=test_away_trips
-        ).distinct()
+        test_trips = Trip.objects.filter(match__in=test_matches)
+        test_journeys = Journey.objects.filter(trips__in=test_trips).distinct()
         test_encounters = Encounter.objects.filter(
             journey_a__in=test_journeys
         ) | Encounter.objects.filter(journey_b__in=test_journeys)
@@ -62,14 +60,14 @@ class Command(BaseCommand):
         EncounterLeg.objects.filter(encounter__in=test_encounters).delete()
         test_encounters.delete()
 
-        # Delete legs, journeys, away trips
+        # Delete legs, journeys, trips
         leg_count = Leg.objects.filter(journey__in=test_journeys).count()
         journey_count = test_journeys.count()
-        away_trip_count = test_away_trips.count()
+        trip_count = test_trips.count()
 
         Leg.objects.filter(journey__in=test_journeys).delete()
         test_journeys.delete()
-        test_away_trips.delete()
+        test_trips.delete()
 
         # Delete matches, teams, stations
         match_count = test_matches.count()
@@ -85,7 +83,7 @@ class Command(BaseCommand):
         self.stdout.write(f"  Deleted {encounter_count} Encounters")
         self.stdout.write(f"  Deleted {leg_count} Legs")
         self.stdout.write(f"  Deleted {journey_count} Journeys")
-        self.stdout.write(f"  Deleted {away_trip_count} AwayTrips")
+        self.stdout.write(f"  Deleted {trip_count} Trips")
         self.stdout.write(f"  Deleted {match_count} Matches")
         self.stdout.write(f"  Deleted {team_count} Teams")
         self.stdout.write(f"  Deleted {station_count} Stations")
@@ -227,57 +225,61 @@ class Command(BaseCommand):
                 sequence=2,
             )
 
-            # Create AwayTrips
-            away_trip_1, created = AwayTrip.objects.get_or_create(
+            # Create Trips (AWAY type)
+            trip_1, created = Trip.objects.get_or_create(
+                trip_type=Trip.TripType.AWAY,
                 match=match_1,
-                origin="Dortmund",
-                destination="München",
+                defaults={
+                    "origin": "Dortmund",
+                    "destination": "München",
+                    "travel_date": match_1.kickoff.date(),
+                },
             )
-            away_trip_1.journeys.add(journey_dortmund)
+            trip_1.journeys.add(journey_dortmund)
             if created:
                 self.stdout.write(
-                    f"  Created AwayTrip: Dortmund → München (ID: {away_trip_1.id})"
+                    f"  Created Trip: Dortmund → München (ID: {trip_1.id})"
                 )
 
-            away_trip_2, created = AwayTrip.objects.get_or_create(
+            trip_2, created = Trip.objects.get_or_create(
+                trip_type=Trip.TripType.AWAY,
                 match=match_2,
-                origin="Stuttgart",
-                destination="München",
+                defaults={
+                    "origin": "Stuttgart",
+                    "destination": "München",
+                    "travel_date": match_2.kickoff.date(),
+                },
             )
-            away_trip_2.journeys.add(journey_stuttgart)
+            trip_2.journeys.add(journey_stuttgart)
             if created:
                 self.stdout.write(
-                    f"  Created AwayTrip: Stuttgart → München (ID: {away_trip_2.id})"
+                    f"  Created Trip: Stuttgart → München (ID: {trip_2.id})"
                 )
 
         return True
 
     def show_usage_instructions(self):
         """Show instructions for using the test data"""
-        away_trips = AwayTrip.objects.filter(
-            match__external_id__in=[99901, 99902]
-        ).order_by("id")
+        trips = Trip.objects.filter(match__external_id__in=[99901, 99902]).order_by(
+            "id"
+        )
 
         self.stdout.write("\nTo find encounters, run:")
-        for trip in away_trips:
-            self.stdout.write(
-                f"  python manage.py find_encounters --away_trip_id {trip.id}"
-            )
+        for trip in trips:
+            self.stdout.write(f"  python manage.py find_encounters --trip_id {trip.id}")
 
     def show_existing_data(self):
         """Show existing test data"""
-        away_trips = AwayTrip.objects.filter(
-            match__external_id__in=[99901, 99902]
-        ).order_by("id")
+        trips = Trip.objects.filter(match__external_id__in=[99901, 99902]).order_by(
+            "id"
+        )
 
         self.stdout.write("\nExisting test data:")
-        for trip in away_trips:
+        for trip in trips:
             self.stdout.write(
-                f"  AwayTrip ID {trip.id}: {trip.origin} → {trip.destination}"
+                f"  Trip ID {trip.id}: {trip.origin} → {trip.destination}"
             )
 
         self.stdout.write("\nTo find encounters, run:")
-        for trip in away_trips:
-            self.stdout.write(
-                f"  python manage.py find_encounters --away_trip_id {trip.id}"
-            )
+        for trip in trips:
+            self.stdout.write(f"  python manage.py find_encounters --trip_id {trip.id}")

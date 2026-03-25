@@ -1,4 +1,5 @@
 from django.db import models
+from django.core.exceptions import ValidationError
 
 
 class Station(models.Model):
@@ -52,3 +53,49 @@ class Leg(models.Model):
             and self.arrival_time == other.arrival_time
             and self.train_number == other.train_number
         )
+
+
+class Trip(models.Model):
+    """Represents a trip with one or more journey options."""
+
+    class TripType(models.TextChoices):
+        AWAY = "AWAY", "Away Trip"
+        USER = "USER", "User Trip"
+
+    trip_type = models.CharField(max_length=10, choices=TripType.choices)
+    origin = models.CharField(max_length=100)
+    destination = models.CharField(max_length=100)
+    travel_date = models.DateField()
+    journeys = models.ManyToManyField(Journey, related_name="trips", blank=True)
+
+    # Optional FK to Match (required for AWAY, null for USER)
+    match = models.ForeignKey(
+        "football.Match",
+        on_delete=models.CASCADE,
+        related_name="trips",
+        null=True,
+        blank=True,
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def clean(self):
+        if self.trip_type == self.TripType.AWAY and not self.match:
+            raise ValidationError("AWAY trips must have a match.")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    @property
+    def team(self):
+        """Returns away team for AWAY trips, None for USER trips."""
+        return self.match.away_team if self.match else None
+
+    def __str__(self):
+        if self.trip_type == self.TripType.AWAY and self.team:
+            return f"{self.team.name}: {self.origin} → {self.destination}"
+        return f"User: {self.origin} → {self.destination} ({self.travel_date})"

@@ -3,9 +3,9 @@ from datetime import datetime, timezone
 from django.test import TestCase
 from django.core.exceptions import ValidationError
 
-from encounters.models import Encounter, EncounterLeg, AwayTrip
+from encounters.models import Encounter, EncounterLeg
 from football.models import Team, Match
-from transport.models import Station, Journey, Leg
+from transport.models import Station, Journey, Leg, Trip
 
 
 class EncounterModelTestCase(TestCase):
@@ -47,17 +47,21 @@ class EncounterModelTestCase(TestCase):
             arrival_time=datetime(2025, 3, 15, 13, 0, tzinfo=timezone.utc),
         )
 
-        self.away_trip_1 = AwayTrip.objects.create(
+        self.away_trip_1 = Trip.objects.create(
+            trip_type=Trip.TripType.AWAY,
             match=self.match_1,
             origin="Dortmund",
             destination="München",
+            travel_date=self.kickoff.date(),
         )
         self.away_trip_1.journeys.add(self.journey_1)
 
-        self.away_trip_2 = AwayTrip.objects.create(
+        self.away_trip_2 = Trip.objects.create(
+            trip_type=Trip.TripType.AWAY,
             match=self.match_2,
             origin="Stuttgart",
             destination="München",
+            travel_date=self.kickoff.date(),
         )
         self.away_trip_2.journeys.add(self.journey_2)
 

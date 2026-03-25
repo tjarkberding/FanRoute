@@ -2,13 +2,14 @@ from datetime import datetime, timezone
 
 from django.test import TestCase
 
-from encounters.models import AwayTrip, Encounter
+from encounters.models import Encounter
 from encounters.services.encounter_finder import (
     find_encounter_runs,
     find_encounters_for_away_trip,
+    find_encounters_for_trip,
 )
 from football.models import Team, Match
-from transport.models import Station, Journey, Leg
+from transport.models import Station, Journey, Leg, Trip
 
 
 class FindEncounterRunsTestCase(TestCase):
@@ -248,22 +249,26 @@ class FindEncountersForAwayTripTestCase(TestCase):
             arrival_time=datetime(2025, 3, 15, 13, 0, tzinfo=timezone.utc),
         )
 
-        self.away_trip_1 = AwayTrip.objects.create(
+        self.away_trip_1 = Trip.objects.create(
+            trip_type=Trip.TripType.AWAY,
             match=self.match_1,
             origin="Dortmund",
             destination="München",
+            travel_date=self.kickoff.date(),
         )
         self.away_trip_1.journeys.add(self.journey_1)
 
-        self.away_trip_2 = AwayTrip.objects.create(
+        self.away_trip_2 = Trip.objects.create(
+            trip_type=Trip.TripType.AWAY,
             match=self.match_2,
             origin="Stuttgart",
             destination="München",
+            travel_date=self.kickoff.date(),
         )
         self.away_trip_2.journeys.add(self.journey_2)
 
     def test_multiple_away_trips_on_matchday(self):
-        """Should find encounters between AwayTrip and other trips on same matchday"""
+        """Should find encounters between Trip and other trips on same matchday"""
         # Create matching legs
         leg_1 = Leg.objects.create(
             journey=self.journey_1,
@@ -295,7 +300,7 @@ class FindEncountersForAwayTripTestCase(TestCase):
         self.assertEqual(Encounter.objects.count(), 1)
 
     def test_no_other_away_trips_on_matchday(self):
-        """Should return empty list when no other AwayTrips on that matchday"""
+        """Should return empty list when no other Trips on that matchday"""
         # Create a match on a different day
         other_match = Match.objects.create(
             external_id=99999,
@@ -304,10 +309,12 @@ class FindEncountersForAwayTripTestCase(TestCase):
             kickoff=datetime(2025, 3, 20, 15, 30, tzinfo=timezone.utc),  # Different day
         )
 
-        other_trip = AwayTrip.objects.create(
+        other_trip = Trip.objects.create(
+            trip_type=Trip.TripType.AWAY,
             match=other_match,
             origin="Stuttgart",
             destination="München",
+            travel_date=other_match.kickoff.date(),
         )
         other_trip.journeys.add(self.journey_2)
 
@@ -342,4 +349,266 @@ class FindEncountersForAwayTripTestCase(TestCase):
         )
 
         encounters = find_encounters_for_away_trip(self.away_trip_1.id)
+        self.assertEqual(len(encounters), 0)
+
+
+class FindEncountersForTripTestCase(TestCase):
+    """Tests for the new find_encounters_for_trip function that works with USER trips"""
+
+    def setUp(self):
+        self.station_a = Station.objects.create(name="Station A", ibnr="8000001")
+        self.station_b = Station.objects.create(name="Station B", ibnr="8000002")
+
+        self.home_team = Team.objects.create(name="Bayern Munich", hometown="München")
+        self.away_team_1 = Team.objects.create(name="Dortmund", hometown="Dortmund")
+        self.away_team_2 = Team.objects.create(name="Stuttgart", hometown="Stuttgart")
+
+        self.kickoff = datetime(2025, 3, 15, 15, 30, tzinfo=timezone.utc)
+        self.travel_date = self.kickoff.date()
+
+        self.match_1 = Match.objects.create(
+            external_id=12345,
+            home_team=self.home_team,
+            away_team=self.away_team_1,
+            kickoff=self.kickoff,
+        )
+
+        self.match_2 = Match.objects.create(
+            external_id=12346,
+            home_team=self.home_team,
+            away_team=self.away_team_2,
+            kickoff=self.kickoff,
+        )
+
+        self.journey_1 = Journey.objects.create(
+            origin=self.station_a,
+            destination=self.station_b,
+            departure_time=datetime(2025, 3, 15, 10, 0, tzinfo=timezone.utc),
+            arrival_time=datetime(2025, 3, 15, 12, 0, tzinfo=timezone.utc),
+        )
+
+        self.journey_2 = Journey.objects.create(
+            origin=self.station_a,
+            destination=self.station_b,
+            departure_time=datetime(2025, 3, 15, 11, 0, tzinfo=timezone.utc),
+            arrival_time=datetime(2025, 3, 15, 13, 0, tzinfo=timezone.utc),
+        )
+
+    def test_user_trip_finds_encounters_with_away_trips(self):
+        """USER trip finds encounters with AWAY trips on same date"""
+        # Create a USER trip
+        user_trip = Trip.objects.create(
+            trip_type=Trip.TripType.USER,
+            origin="Berlin",
+            destination="München",
+            travel_date=self.travel_date,
+        )
+        user_trip.journeys.add(self.journey_1)
+
+        # Create an AWAY trip
+        away_trip = Trip.objects.create(
+            trip_type=Trip.TripType.AWAY,
+            match=self.match_1,
+            origin="Dortmund",
+            destination="München",
+            travel_date=self.travel_date,
+        )
+        away_trip.journeys.add(self.journey_2)
+
+        # Create matching legs
+        leg_1 = Leg.objects.create(
+            journey=self.journey_1,
+            origin=self.station_a,
+            destination=self.station_b,
+            departure_time=datetime(2025, 3, 15, 10, 0, tzinfo=timezone.utc),
+            arrival_time=datetime(2025, 3, 15, 11, 0, tzinfo=timezone.utc),
+            train_number="123",
+            sequence=1,
+        )
+
+        leg_2 = Leg.objects.create(
+            journey=self.journey_2,
+            origin=self.station_a,
+            destination=self.station_b,
+            departure_time=datetime(2025, 3, 15, 10, 0, tzinfo=timezone.utc),
+            arrival_time=datetime(2025, 3, 15, 11, 0, tzinfo=timezone.utc),
+            train_number="123",
+            sequence=1,
+        )
+
+        encounters = find_encounters_for_trip(user_trip.id)
+
+        self.assertEqual(len(encounters), 1)
+        self.assertEqual(encounters[0].encounter_legs.count(), 1)
+        self.assertIsNotNone(encounters[0].id)
+
+    def test_user_trip_ignores_other_user_trips(self):
+        """USER trip does NOT find encounters with other USER trips"""
+        # Create two USER trips
+        user_trip_1 = Trip.objects.create(
+            trip_type=Trip.TripType.USER,
+            origin="Berlin",
+            destination="München",
+            travel_date=self.travel_date,
+        )
+        user_trip_1.journeys.add(self.journey_1)
+
+        user_trip_2 = Trip.objects.create(
+            trip_type=Trip.TripType.USER,
+            origin="Hamburg",
+            destination="München",
+            travel_date=self.travel_date,
+        )
+        user_trip_2.journeys.add(self.journey_2)
+
+        # Create matching legs
+        Leg.objects.create(
+            journey=self.journey_1,
+            origin=self.station_a,
+            destination=self.station_b,
+            departure_time=datetime(2025, 3, 15, 10, 0, tzinfo=timezone.utc),
+            arrival_time=datetime(2025, 3, 15, 11, 0, tzinfo=timezone.utc),
+            train_number="123",
+            sequence=1,
+        )
+
+        Leg.objects.create(
+            journey=self.journey_2,
+            origin=self.station_a,
+            destination=self.station_b,
+            departure_time=datetime(2025, 3, 15, 10, 0, tzinfo=timezone.utc),
+            arrival_time=datetime(2025, 3, 15, 11, 0, tzinfo=timezone.utc),
+            train_number="123",
+            sequence=1,
+        )
+
+        encounters = find_encounters_for_trip(user_trip_1.id)
+
+        # Should find NO encounters (USER trips don't match with each other)
+        self.assertEqual(len(encounters), 0)
+
+    def test_away_trip_finds_encounters_with_other_away_trips(self):
+        """AWAY trip finds encounters with other AWAY trips via find_encounters_for_trip"""
+        away_trip_1 = Trip.objects.create(
+            trip_type=Trip.TripType.AWAY,
+            match=self.match_1,
+            origin="Dortmund",
+            destination="München",
+            travel_date=self.travel_date,
+        )
+        away_trip_1.journeys.add(self.journey_1)
+
+        away_trip_2 = Trip.objects.create(
+            trip_type=Trip.TripType.AWAY,
+            match=self.match_2,
+            origin="Stuttgart",
+            destination="München",
+            travel_date=self.travel_date,
+        )
+        away_trip_2.journeys.add(self.journey_2)
+
+        # Create matching legs
+        Leg.objects.create(
+            journey=self.journey_1,
+            origin=self.station_a,
+            destination=self.station_b,
+            departure_time=datetime(2025, 3, 15, 10, 0, tzinfo=timezone.utc),
+            arrival_time=datetime(2025, 3, 15, 11, 0, tzinfo=timezone.utc),
+            train_number="123",
+            sequence=1,
+        )
+
+        Leg.objects.create(
+            journey=self.journey_2,
+            origin=self.station_a,
+            destination=self.station_b,
+            departure_time=datetime(2025, 3, 15, 10, 0, tzinfo=timezone.utc),
+            arrival_time=datetime(2025, 3, 15, 11, 0, tzinfo=timezone.utc),
+            train_number="123",
+            sequence=1,
+        )
+
+        encounters = find_encounters_for_trip(away_trip_1.id)
+
+        self.assertEqual(len(encounters), 1)
+        self.assertEqual(encounters[0].encounter_legs.count(), 1)
+
+    def test_no_encounters_when_different_travel_dates(self):
+        """No encounters between trips on different dates"""
+        user_trip = Trip.objects.create(
+            trip_type=Trip.TripType.USER,
+            origin="Berlin",
+            destination="München",
+            travel_date=self.travel_date,
+        )
+        user_trip.journeys.add(self.journey_1)
+
+        # AWAY trip on a different date
+        different_kickoff = datetime(2025, 3, 20, 15, 30, tzinfo=timezone.utc)
+        different_match = Match.objects.create(
+            external_id=99999,
+            home_team=self.home_team,
+            away_team=self.away_team_1,
+            kickoff=different_kickoff,
+        )
+
+        away_trip = Trip.objects.create(
+            trip_type=Trip.TripType.AWAY,
+            match=different_match,
+            origin="Dortmund",
+            destination="München",
+            travel_date=different_kickoff.date(),
+        )
+        away_trip.journeys.add(self.journey_2)
+
+        # Create matching legs (but on different dates)
+        Leg.objects.create(
+            journey=self.journey_1,
+            origin=self.station_a,
+            destination=self.station_b,
+            departure_time=datetime(2025, 3, 15, 10, 0, tzinfo=timezone.utc),
+            arrival_time=datetime(2025, 3, 15, 11, 0, tzinfo=timezone.utc),
+            train_number="123",
+            sequence=1,
+        )
+
+        Leg.objects.create(
+            journey=self.journey_2,
+            origin=self.station_a,
+            destination=self.station_b,
+            departure_time=datetime(2025, 3, 15, 10, 0, tzinfo=timezone.utc),
+            arrival_time=datetime(2025, 3, 15, 11, 0, tzinfo=timezone.utc),
+            train_number="123",
+            sequence=1,
+        )
+
+        encounters = find_encounters_for_trip(user_trip.id)
+
+        # No encounters due to different travel dates
+        self.assertEqual(len(encounters), 0)
+
+    def test_trip_does_not_encounter_itself(self):
+        """A trip is excluded from its own encounter search"""
+        away_trip = Trip.objects.create(
+            trip_type=Trip.TripType.AWAY,
+            match=self.match_1,
+            origin="Dortmund",
+            destination="München",
+            travel_date=self.travel_date,
+        )
+        away_trip.journeys.add(self.journey_1)
+
+        Leg.objects.create(
+            journey=self.journey_1,
+            origin=self.station_a,
+            destination=self.station_b,
+            departure_time=datetime(2025, 3, 15, 10, 0, tzinfo=timezone.utc),
+            arrival_time=datetime(2025, 3, 15, 11, 0, tzinfo=timezone.utc),
+            train_number="123",
+            sequence=1,
+        )
+
+        encounters = find_encounters_for_trip(away_trip.id)
+
+        # Should not encounter itself
         self.assertEqual(len(encounters), 0)

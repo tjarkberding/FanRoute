@@ -1,7 +1,7 @@
 from django.db import transaction
 
-from encounters.models import AwayTrip, Encounter, EncounterLeg
-from transport.models import Journey, Leg
+from encounters.models import Encounter, EncounterLeg
+from transport.models import Journey, Leg, Trip
 
 
 def find_encounter_runs(
@@ -48,34 +48,34 @@ def find_encounter_runs(
     return runs
 
 
-def find_encounters_for_away_trip(away_trip_id: int) -> list[Encounter]:
+def find_encounters_for_trip(trip_id: int) -> list[Encounter]:
     """
-    Find and save all encounters for one AwayTrip against all other AwayTrips on the same matchday.
+    Find and save all encounters between a Trip and all AWAY trips on the same date.
+    Works for both USER and AWAY trip types.
 
     Args:
-        away_trip_id: ID of the AwayTrip to find encounters for
+        trip_id: ID of the Trip to find encounters for
 
     Returns:
         List of created Encounter objects
 
     Raises:
-        AwayTrip.DoesNotExist: If the away_trip_id doesn't exist
+        Trip.DoesNotExist: If the trip_id doesn't exist
     """
-    away_trip = AwayTrip.objects.select_related("match").get(id=away_trip_id)
-    kickoff_date = away_trip.match.kickoff.date()
+    trip = Trip.objects.prefetch_related("journeys__legs").get(id=trip_id)
 
-    # Get all other AwayTrips on the same matchday (excluding self)
-    other_away_trips = (
-        AwayTrip.objects.filter(match__kickoff__date=kickoff_date)
-        .exclude(id=away_trip_id)
+    # Find all AWAY trips on the same date (excluding self if it's an AWAY trip)
+    other_trips = (
+        Trip.objects.filter(trip_type=Trip.TripType.AWAY, travel_date=trip.travel_date)
+        .exclude(id=trip_id)
         .prefetch_related("journeys__legs")
     )
 
     encounters = []
 
     with transaction.atomic():
-        for my_journey in away_trip.journeys.all():
-            for other_trip in other_away_trips:
+        for my_journey in trip.journeys.all():
+            for other_trip in other_trips:
                 for other_journey in other_trip.journeys.all():
                     runs = find_encounter_runs(my_journey, other_journey)
 
@@ -98,3 +98,17 @@ def find_encounters_for_away_trip(away_trip_id: int) -> list[Encounter]:
                         encounters.append(encounter)
 
     return encounters
+
+
+def find_encounters_for_away_trip(away_trip_id: int) -> list[Encounter]:
+    """
+    Legacy function for backward compatibility.
+    Now just calls find_encounters_for_trip().
+
+    Args:
+        away_trip_id: ID of the Trip (with type=AWAY) to find encounters for
+
+    Returns:
+        List of created Encounter objects
+    """
+    return find_encounters_for_trip(away_trip_id)

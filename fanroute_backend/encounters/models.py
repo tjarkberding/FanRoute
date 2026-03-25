@@ -30,15 +30,23 @@ class Encounter(models.Model):
         super().save(*args, **kwargs)
 
     def __str__(self):
-        trip_a = self.journey_a.away_trips.first()
-        trip_b = self.journey_b.away_trips.first()
-        team_a = trip_a.match.away_team.name if trip_a else "?"
-        team_b = trip_b.match.away_team.name if trip_b else "?"
+        trip_a = self.journey_a.trips.first()
+        trip_b = self.journey_b.trips.first()
+
+        def trip_label(trip):
+            if not trip:
+                return "?"
+            if trip.trip_type == "AWAY" and trip.team:
+                return trip.team.name
+            return f"User ({trip.origin})"
+
+        label_a = trip_label(trip_a)
+        label_b = trip_label(trip_b)
 
         first_leg = self.encounter_legs.first()
         if first_leg:
-            return f"{team_a} ↔ {team_b} ({first_leg.leg_a.origin} → {first_leg.leg_a.destination})"
-        return f"{team_a} ↔ {team_b}"
+            return f"{label_a} ↔ {label_b} ({first_leg.leg_a.origin} → {first_leg.leg_a.destination})"
+        return f"{label_a} ↔ {label_b}"
 
 
 class EncounterLeg(models.Model):
@@ -60,22 +68,3 @@ class EncounterLeg(models.Model):
 
     def __str__(self):
         return f"Leg {self.sequence}: {self.leg_a.origin} → {self.leg_a.destination}"
-
-
-class AwayTrip(models.Model):
-    match = models.ForeignKey(
-        "football.Match", on_delete=models.CASCADE, related_name="away_trips"
-    )
-    origin = models.CharField(max_length=100)
-    destination = models.CharField(max_length=100)
-
-    journeys = models.ManyToManyField(
-        "transport.Journey", related_name="away_trips", blank=True
-    )
-
-    @property
-    def team(self):
-        return self.match.away_team
-
-    def __str__(self):
-        return f"{self.match.away_team.name}: {self.origin} → {self.destination}"

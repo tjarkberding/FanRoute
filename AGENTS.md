@@ -8,8 +8,9 @@ This file provides operational guidance for AI coding agents working in this rep
 
 - **Type**: Full-stack web application — Django backend (`fanroute_backend`) + React frontend (planned).
 - **Purpose**: Help football fans plan away trips by scanning for potential encounters with other fan groups.
-- **Backend**: Django 5.2.7 with three apps: `transport`, `football`, `encounters`.
-- **Frontend**: React (to be developed) — will consume Django APIs.
+- **Backend**: Django 5.2.7 with four apps: `transport`, `football`, `encounters`, `api`.
+- **API**: Django REST Framework provides RESTful endpoints for journey search and trip management.
+- **Frontend**: React (to be developed) — will consume Django REST APIs.
 - **Database**: SQLite at `fanroute_backend/db.sqlite3`.
 - **Package Manager**: `uv` (lockfile at `fanroute_backend/uv.lock`).
 
@@ -39,6 +40,7 @@ python manage.py test
 python manage.py test transport
 python manage.py test football
 python manage.py test encounters
+python manage.py test api
 ```
 
 ### Run Single Test File
@@ -55,6 +57,19 @@ python manage.py test transport.tests.test_railway_service
 ```powershell
 python manage.py makemigrations
 python manage.py migrate
+```
+
+### Management Commands
+
+#### Create Test Data
+```bash
+python manage.py create_test_data          # Creates test data (idempotent)
+python manage.py create_test_data --clean  # Deletes and recreates test data
+```
+
+#### Find Encounters
+```bash
+python manage.py find_encounters --trip_id <id>
 ```
 
 ---
@@ -134,9 +149,12 @@ python manage.py migrate
 Each app has: `models.py`, `views.py`, `admin.py`, `migrations/`, `services/`.
 
 ### Transport App (`transport/`)
-- **Models**: `Station`, `Journey`, `Leg`
+- **Models**: `Station`, `Journey`, `Leg`, `Trip`
+  - `Leg.matches(other)`: checks if two legs represent the same train segment
+  - `Trip`: represents a journey with `TripType` choices (AWAY, USER)
 - **Services**:
   - `railway.py` → `RailwayService`: fetches from `https://v6.db.transport.rest`
+    - `get_or_fetch_journeys()`: supports `mode` (arrival/departure) and `force_refresh` parameters
   - `mapper.py` → `JourneyMapper`: maps API JSON to ORM objects
 
 ### Football App (`football/`)
@@ -146,9 +164,28 @@ Each app has: `models.py`, `views.py`, `admin.py`, `migrations/`, `services/`.
   - `mapper.py` → `MatchMapper`: maps to ORM objects (contains `team_to_city` lookup)
 
 ### Encounters App (`encounters/`)
-- **Models**: `Encounter`, `AwayTrip`
+- **Models**: `Encounter`, `EncounterLeg`
 - **Services**:
-  - `route_matcher.py` → `find_away_route_for_match(match_id)` — incomplete
+  - `route_matcher.py` → `find_away_routes_for_match(match_id)`: finds journeys for an away team
+  - `encounter_finder.py` → `find_encounters_for_trip(trip_id)`: finds encounters between fan groups on same matchday
+
+### API App (`api/`)
+- **Purpose**: Django REST Framework API providing RESTful endpoints
+- **Serializers**:
+  - `transport.py` → `JourneySerializer`, `TripSerializer`
+  - `encounters.py` → `EncounterSerializer`
+- **Endpoints**:
+  - `GET /api/journeys/search/` → Search for train journeys (params: `origin`, `destination`, `datetime`, `mode`, `results`, `refresh`)
+  - `GET /api/trips/` → List all user trips
+  - `POST /api/trips/` → Create a new user trip
+  - `GET /api/trips/{id}/` → Retrieve a specific trip
+  - `PUT /api/trips/{id}/` → Update a trip (full)
+  - `PATCH /api/trips/{id}/` → Update a trip (partial)
+  - `DELETE /api/trips/{id}/` → Delete a trip
+  - `GET /api/trips/{id}/encounters/` → Find encounters for a specific trip
+- **Notes**:
+  - Trip API only exposes USER trips (AWAY trips are protected)
+  - No authentication configured — APIs are publicly accessible
 
 ---
 
@@ -163,9 +200,9 @@ Each app has: `models.py`, `views.py`, `admin.py`, `migrations/`, `services/`.
 
 ## 6. Known Gaps / Open Tasks
 
-- `encounters/services/route_matcher.py` is incomplete.
 - `football/services/mapper.py` has hardcoded `team_to_city` for Bundesliga only.
-- No API endpoints wired up yet.
+- No authentication configured — APIs are publicly accessible.
+- No user FK on Trip model yet (planned for future authentication).
 - `requests` should be added as explicit dependency in `pyproject.toml`.
 
 **Agents should NOT claim these features are complete.**
@@ -175,6 +212,7 @@ Each app has: `models.py`, `views.py`, `admin.py`, `migrations/`, `services/`.
 ## 7. Dependencies
 
 - Django >= 5.2.7
+- djangorestframework >= 3.15.2
 - pyhafas >= 0.6.1
 - python-dotenv >= 1.2.1
 - certifi >= 2025.10.5

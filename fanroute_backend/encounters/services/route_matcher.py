@@ -2,12 +2,18 @@ from datetime import timedelta
 from django.db import transaction
 
 from football.models import Match
-from transport.models import Journey
+from transport.models import Journey, Trip
 from transport.services.railway import RailwayService
-from encounters.models import AwayTrip
 
 
-def find_away_routes_for_match(match_id: int) -> list[Journey]:
+def find_away_routes_for_match(match_id: int) -> Trip:
+    """
+    Find journey options for an away team traveling to a match.
+    Creates a Trip with type=AWAY and associates journeys.
+
+    Returns:
+        Trip object with associated journeys
+    """
     match = Match.objects.select_related("home_team", "away_team").get(id=match_id)
     origin = match.away_team.hometown
     destination = match.home_team.hometown
@@ -20,17 +26,22 @@ def find_away_routes_for_match(match_id: int) -> list[Journey]:
     journeys = railway_service.get_or_fetch_journeys(
         origin=origin,
         destination=destination,
-        earliest_arrival=earliest_arrival,
-        latest_arrival=latest_arrival,
+        earliest_time=earliest_arrival,
+        latest_time=latest_arrival,
+        mode="arrival",
         max_results=3,
     )
 
     with transaction.atomic():
-        away_trip, _ = AwayTrip.objects.get_or_create(
+        trip, _ = Trip.objects.get_or_create(
+            trip_type=Trip.TripType.AWAY,
             match=match,
-            origin=origin,
-            destination=destination,
+            defaults={
+                "origin": origin,
+                "destination": destination,
+                "travel_date": kickoff.date(),
+            },
         )
-        away_trip.journeys.set(journeys)
+        trip.journeys.set(journeys)
 
-    return journeys
+    return trip

@@ -3,9 +3,8 @@ from unittest.mock import patch, MagicMock
 
 from django.test import TestCase
 
-from encounters.models import AwayTrip
 from football.models import Team, Match
-from transport.models import Station, Journey
+from transport.models import Station, Journey, Trip
 from encounters.services.route_matcher import find_away_routes_for_match
 
 
@@ -32,11 +31,14 @@ class RouteMatcherTestCase(TestCase):
 
         result = find_away_routes_for_match(self.match.id)
 
-        self.assertEqual(result, [])
+        self.assertIsInstance(result, Trip)
         self.assertTrue(
-            AwayTrip.objects.filter(match=self.match).exists(),
-            "AwayTrip should be created even with no journeys",
+            Trip.objects.filter(
+                match=self.match, trip_type=Trip.TripType.AWAY
+            ).exists(),
+            "Trip (AWAY) should be created even with no journeys",
         )
+        self.assertEqual(result.journeys.count(), 0)
 
     @patch("transport.services.railway.RailwayService.get_or_fetch_journeys")
     def test_find_away_route_creates_away_trip(self, mock_get_journeys):
@@ -62,9 +64,10 @@ class RouteMatcherTestCase(TestCase):
 
         result = find_away_routes_for_match(self.match.id)
 
-        self.assertEqual(len(result), 3)
-        away_trip = AwayTrip.objects.get(match=self.match)
+        self.assertIsInstance(result, Trip)
+        away_trip = Trip.objects.get(match=self.match, trip_type=Trip.TripType.AWAY)
         self.assertEqual(away_trip.journeys.count(), 3)
+        self.assertEqual(result, away_trip)
 
     @patch("transport.services.railway.RailwayService.get_or_fetch_journeys")
     def test_find_away_route_returns_latest_arrivals(self, mock_get_journeys):
@@ -90,10 +93,12 @@ class RouteMatcherTestCase(TestCase):
 
         result = find_away_routes_for_match(self.match.id)
 
-        self.assertEqual(len(result), 3)
-        self.assertEqual(result[0].arrival_time.hour, 15)
-        self.assertEqual(result[1].arrival_time.hour, 14)
-        self.assertEqual(result[2].arrival_time.hour, 13)
+        self.assertIsInstance(result, Trip)
+        journeys = list(result.journeys.all())
+        self.assertEqual(len(journeys), 3)
+        # Verify all three journeys are associated with the trip
+        journey_ids = {j.id for j in journeys}
+        self.assertEqual(journey_ids, {journey1.id, journey2.id, journey3.id})
 
     @patch("transport.services.railway.RailwayService.get_or_fetch_journeys")
     def test_find_away_route_filters_by_arrival_time(self, mock_get_journeys):
@@ -113,5 +118,7 @@ class RouteMatcherTestCase(TestCase):
 
         result = find_away_routes_for_match(self.match.id)
 
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0].arrival_time.hour, 13)
+        self.assertIsInstance(result, Trip)
+        journeys = list(result.journeys.all())
+        self.assertEqual(len(journeys), 1)
+        self.assertEqual(journeys[0].arrival_time.hour, 13)
