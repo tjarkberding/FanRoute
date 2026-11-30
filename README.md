@@ -2,7 +2,7 @@
 
 FanRoute is a Django-based application that helps football fans plan away trips and discover potential encounters with other fan groups traveling on the same matchday.
 
-The repository currently contains a REST API backend. A React frontend is planned and has not yet been implemented.
+The repository contains a Django REST API backend and an early React frontend that lets you pick a trip and view its possible encounters.
 
 ## Features
 
@@ -12,6 +12,7 @@ The repository currently contains a REST API backend. A React frontend is planne
 - Find away-team routes for a match.
 - Create and manage user trips.
 - Find encounters between a user's trip and away-fan journeys.
+- View trips and their potential encounters in a React web UI.
 
 ## Technology
 
@@ -20,6 +21,7 @@ The repository currently contains a REST API backend. A React frontend is planne
 - Django REST Framework
 - SQLite
 - `uv` for Python dependency management
+- React 19, TypeScript, Vite, and Tailwind CSS 4 (frontend)
 - Deutsche Bahn transport REST API
 - OpenLigaDB
 
@@ -33,7 +35,11 @@ FanRoute/
 │   ├── football/           # Team and match models and services
 │   ├── transport/          # Station, journey, leg, and trip models
 │   └── core/               # Django project settings and URLs
-└── frontend/               # Placeholder for the planned React frontend
+└── frontend/               # React + TypeScript + Vite app
+    └── src/
+        ├── api/            # API client
+        ├── components/     # TripSelector, EncounterPanel, EncounterCard
+        └── types/          # Shared TypeScript types
 ```
 
 ## Getting started
@@ -42,6 +48,7 @@ FanRoute/
 
 - Python 3.12 or newer
 - `uv`
+- Node.js and npm (for the frontend)
 
 ### Install dependencies
 
@@ -65,6 +72,28 @@ python manage.py runserver
 The API is available at `http://127.0.0.1:8000/api/`.
 
 Django's admin interface is available at `http://127.0.0.1:8000/admin/`.
+
+### Run the frontend
+
+In a second terminal, with the backend running:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The app is served at `http://localhost:5173`. Vite proxies `/api` requests to the backend at `http://127.0.0.1:8000`.
+
+Other scripts:
+
+```bash
+npm run build     # type-check and build
+npm run lint      # oxlint
+npm run preview   # preview production build
+```
+
+To get sample data to look at, run `python manage.py create_test_data` in `fanroute_backend`.
 
 ## API overview
 
@@ -132,6 +161,13 @@ python manage.py test encounters
 python manage.py test api
 ```
 
+Frontend end-to-end smoke test (requires both servers running, test data created, and Playwright browsers installed):
+
+```bash
+cd frontend
+node e2e-smoke.mjs
+```
+
 ## External services
 
 - [DB transport REST](https://v6.db.transport.rest) supplies railway journey data.
@@ -139,7 +175,7 @@ python manage.py test api
 
 ## Development status
 
-The Django REST backend is under development. The frontend directory is only a template and does not yet provide the application UI.
+The Django REST backend is under development. The frontend is an early version: it lists user trips and shows encounters for the selected trip, but it cannot yet create or edit trips or search journeys. Its UI text is in German.
 
 Some areas are still incomplete, including authentication, a user relationship on trips, and support beyond the currently hardcoded Bundesliga team-to-city mapping.
 
