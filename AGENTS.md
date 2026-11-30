@@ -142,7 +142,7 @@ python manage.py find_encounters --trip_id <id>
 `fanroute_backend/` — contains `manage.py` and `pyproject.toml`.
 
 ### Settings & URLs
-- `core/settings.py` — DEBUG=True, ALLOWED_HOSTS=["*"]
+- `core/settings.py` — DEBUG, SECRET_KEY, ALLOWED_HOSTS read from environment (dev defaults)
 - `core/urls.py`
 
 ### App Structure
@@ -223,5 +223,5 @@ Each app has: `models.py`, `views.py`, `admin.py`, `migrations/`, `services/`.
 ## 8. Environment
 
 - `load_dotenv()` is called in `core/settings.py`.
-- No `.env` in repo; secret key is hardcoded.
-- DEBUG=True — not production-ready.
+- `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS` are read from the environment (see `.env.example`); defaults are dev-only.
+- Not production-ready (SQLite, no authentication).

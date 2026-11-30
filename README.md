@@ -181,11 +181,19 @@ Some areas are still incomplete, including authentication, a user relationship o
 
 ## Configuration
 
-The Django settings load environment variables through `python-dotenv`. For local development, no environment file is currently required.
+Settings are read from environment variables, loaded from `fanroute_backend/.env` via `python-dotenv`. Copy the example file to get started:
 
-The project is configured for development only:
+```bash
+cd fanroute_backend
+cp .env.example .env
+```
 
-- Django debug mode is enabled.
-- All hosts are allowed.
-- SQLite is used.
-- No authentication is currently configured for the API.
+| Variable | Default | Description |
+|---|---|---|
+| `DJANGO_SECRET_KEY` | insecure dev key | Django secret key. Set this in any shared or deployed environment. |
+| `DJANGO_DEBUG` | `true` | Set to `false` outside development. |
+| `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated list of allowed hosts. |
+| `DB_CLIENT_ID` | – | Deutsche Bahn API client ID. |
+| `DB_CLIENT_SECRET` | – | Deutsche Bahn API client secret. |
+
+The project is still development-oriented: it uses SQLite and no authentication is configured for the API, so it is not production-ready.
