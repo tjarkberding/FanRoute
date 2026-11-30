@@ -1,6 +1,0 @@
-from datetime import date
-from matches import FootballService
-
-
-match_service = FootballService()
-print(match_service.get_league_matches(date(2026, 1, 10), "bl1"))

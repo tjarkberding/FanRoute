@@ -179,6 +179,14 @@ class Command(BaseCommand):
                 arrival_time=datetime(2025, 3, 15, 14, 0, tzinfo=timezone.utc),
             )
 
+            # User trip: Frankfurt -> Munich, sharing the Frankfurt->Munich leg
+            journey_frankfurt = Journey.objects.create(
+                origin=frankfurt_hbf,
+                destination=muenchen_hbf,
+                departure_time=datetime(2025, 3, 15, 12, 15, tzinfo=timezone.utc),
+                arrival_time=datetime(2025, 3, 15, 14, 0, tzinfo=timezone.utc),
+            )
+
             # Create legs for Dortmund journey
             Leg.objects.create(
                 journey=journey_dortmund,
@@ -225,6 +233,18 @@ class Command(BaseCommand):
                 sequence=2,
             )
 
+            # Create leg for the user Frankfurt journey (shared ICE 456 leg)
+            Leg.objects.create(
+                journey=journey_frankfurt,
+                origin=frankfurt_hbf,
+                destination=muenchen_hbf,
+                departure_time=datetime(2025, 3, 15, 12, 15, tzinfo=timezone.utc),
+                arrival_time=datetime(2025, 3, 15, 14, 0, tzinfo=timezone.utc),
+                train_type="ICE",
+                train_number="456",
+                sequence=1,
+            )
+
             # Create Trips (AWAY type)
             trip_1, created = Trip.objects.get_or_create(
                 trip_type=Trip.TripType.AWAY,
@@ -254,6 +274,20 @@ class Command(BaseCommand):
             if created:
                 self.stdout.write(
                     f"  Created Trip: Stuttgart → München (ID: {trip_2.id})"
+                )
+
+            # Create a USER trip from Frankfurt to Munich
+            user_trip_1, created = Trip.objects.get_or_create(
+                trip_type=Trip.TripType.USER,
+                origin="Frankfurt",
+                destination="München",
+                travel_date=match_1.kickoff.date(),
+                defaults={},
+            )
+            user_trip_1.journeys.add(journey_frankfurt)
+            if created:
+                self.stdout.write(
+                    f"  Created USER Trip: Frankfurt → München (ID: {user_trip_1.id})"
                 )
 
         return True

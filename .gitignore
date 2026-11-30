@@ -29,9 +29,11 @@ venv/
 ENV/
 env/
 
+# Node / frontend dependencies
+node_modules/
+
 # uv
 .uv/
-uv.lock
 
 # Django
 *.log
@@ -54,6 +56,9 @@ Thumbs.db
 # Environment variables
 .env
 .env.local
+
+# Local scratch script
+fanroute_backend/football/services/service_test
 
 # Testing
 .coverage
