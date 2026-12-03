@@ -203,7 +203,6 @@ Each app has: `models.py`, `views.py`, `admin.py`, `migrations/`, `services/`.
 - `football/services/mapper.py` has hardcoded `team_to_city` for Bundesliga only.
 - No authentication configured — APIs are publicly accessible.
 - No user FK on Trip model yet (planned for future authentication).
-- `requests` should be added as explicit dependency in `pyproject.toml`.
 
 **Agents should NOT claim these features are complete.**
 
