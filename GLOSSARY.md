@@ -26,7 +26,7 @@ A possible meeting between a **Trip** and a **Fan group's** Trip on one **Shared
 
 **Shared stretch**:
 One or more consecutive **Legs** that two **Trips** both might ride.
-_Avoid_: Shared segment, run
+_Avoid_: Shared segment, shared travel segment, run
 
 **Coverage**:
 How many of a **Fan group's** distinct **Journey options** include a **Shared stretch**, out of all of them. It hints at how likely an **Encounter** is; it is not a probability.

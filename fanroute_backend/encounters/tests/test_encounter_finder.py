@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from django.test import TestCase
 
 from encounters.services.encounter_finder import (
-    find_encounter_runs,
+    find_encounter_stretches,
     find_encounters_for_away_trip,
     find_encounters_for_trip,
 )
@@ -11,7 +11,7 @@ from football.models import Team, Match
 from transport.models import Station, Journey, Leg, Trip
 
 
-class FindEncounterRunsTestCase(TestCase):
+class FindEncounterStretchesTestCase(TestCase):
     def setUp(self):
         self.station_a = Station.objects.create(name="Station A", ibnr="8000001")
         self.station_b = Station.objects.create(name="Station B", ibnr="8000002")
@@ -54,11 +54,11 @@ class FindEncounterRunsTestCase(TestCase):
             sequence=1,
         )
 
-        runs = find_encounter_runs(self.journey_1, self.journey_2)
-        self.assertEqual(len(runs), 0)
+        stretches = find_encounter_stretches(self.journey_1, self.journey_2)
+        self.assertEqual(len(stretches), 0)
 
     def test_single_shared_leg(self):
-        """One shared leg should return one run with one leg pair"""
+        """One shared Leg should return one stretch with one Leg pair."""
         leg_1 = Leg.objects.create(
             journey=self.journey_1,
             origin=self.station_a,
@@ -79,14 +79,14 @@ class FindEncounterRunsTestCase(TestCase):
             sequence=1,
         )
 
-        runs = find_encounter_runs(self.journey_1, self.journey_2)
-        self.assertEqual(len(runs), 1)
-        self.assertEqual(len(runs[0]), 1)
-        self.assertEqual(runs[0][0][0], leg_1)
-        self.assertEqual(runs[0][0][1], leg_2)
+        stretches = find_encounter_stretches(self.journey_1, self.journey_2)
+        self.assertEqual(len(stretches), 1)
+        self.assertEqual(len(stretches[0]), 1)
+        self.assertEqual(stretches[0][0][0], leg_1)
+        self.assertEqual(stretches[0][0][1], leg_2)
 
     def test_consecutive_shared_legs(self):
-        """Two consecutive shared legs should return one run with two leg pairs"""
+        """Two consecutive shared Legs should return one stretch with two Leg pairs."""
         # Journey 1: A -> B -> C
         leg_1a = Leg.objects.create(
             journey=self.journey_1,
@@ -129,14 +129,14 @@ class FindEncounterRunsTestCase(TestCase):
             sequence=2,
         )
 
-        runs = find_encounter_runs(self.journey_1, self.journey_2)
-        self.assertEqual(len(runs), 1)
-        self.assertEqual(len(runs[0]), 2)
-        self.assertEqual(runs[0][0][0], leg_1a)
-        self.assertEqual(runs[0][1][0], leg_1b)
+        stretches = find_encounter_stretches(self.journey_1, self.journey_2)
+        self.assertEqual(len(stretches), 1)
+        self.assertEqual(len(stretches[0]), 2)
+        self.assertEqual(stretches[0][0][0], leg_1a)
+        self.assertEqual(stretches[0][1][0], leg_1b)
 
     def test_non_consecutive_shared_legs(self):
-        """Non-consecutive shared legs should return two separate runs"""
+        """Non-consecutive shared Legs should return two separate stretches."""
         # Journey 1: A -> B -> C -> D (legs 1 and 3 match)
         leg_1a = Leg.objects.create(
             journey=self.journey_1,
@@ -201,12 +201,12 @@ class FindEncounterRunsTestCase(TestCase):
             sequence=3,
         )
 
-        runs = find_encounter_runs(self.journey_1, self.journey_2)
-        self.assertEqual(len(runs), 2)
-        self.assertEqual(len(runs[0]), 1)  # First run: leg 1
-        self.assertEqual(len(runs[1]), 1)  # Second run: leg 3
-        self.assertEqual(runs[0][0][0], leg_1a)
-        self.assertEqual(runs[1][0][0], leg_1c)
+        stretches = find_encounter_stretches(self.journey_1, self.journey_2)
+        self.assertEqual(len(stretches), 2)
+        self.assertEqual(len(stretches[0]), 1)  # First stretch: Leg 1
+        self.assertEqual(len(stretches[1]), 1)  # Second stretch: Leg 3
+        self.assertEqual(stretches[0][0][0], leg_1a)
+        self.assertEqual(stretches[1][0][0], leg_1c)
 
 
 class FindEncountersForAwayTripTestCase(TestCase):

@@ -16,33 +16,33 @@ def _leg_key(leg: Leg) -> tuple:
     )
 
 
-def _runs(legs_a: list[Leg], legs_b: list[Leg]) -> list[list[tuple[Leg, Leg]]]:
-    """Find every maximal contiguous match, including overlapping alignments."""
-    runs = []
+def _stretches(legs_a: list[Leg], legs_b: list[Leg]) -> list[list[tuple[Leg, Leg]]]:
+    """Find every maximal contiguous shared stretch, including overlapping alignments."""
+    stretches = []
     for i, leg_a in enumerate(legs_a):
         for j, leg_b in enumerate(legs_b):
             if not leg_a.matches(leg_b):
                 continue
             if i and j and legs_a[i - 1].matches(legs_b[j - 1]):
                 continue
-            run = []
+            stretch = []
             offset = 0
             while (
                 i + offset < len(legs_a)
                 and j + offset < len(legs_b)
                 and legs_a[i + offset].matches(legs_b[j + offset])
             ):
-                run.append((legs_a[i + offset], legs_b[j + offset]))
+                stretch.append((legs_a[i + offset], legs_b[j + offset]))
                 offset += 1
-            runs.append(run)
-    return runs
+            stretches.append(stretch)
+    return stretches
 
 
-def find_encounter_runs(
+def find_encounter_stretches(
     journey_a: Journey, journey_b: Journey
 ) -> list[list[tuple[Leg, Leg]]]:
-    """Return all maximal consecutive matching leg pairs for two journeys."""
-    return _runs(
+    """Return all maximal consecutive shared Leg stretches for two Journeys."""
+    return _stretches(
         list(journey_a.legs.order_by("sequence", "pk")),
         list(journey_b.legs.order_by("sequence", "pk")),
     )
@@ -53,6 +53,8 @@ def _distinct_options(trip: Trip) -> list[tuple[Journey, list[Leg], tuple]]:
     seen = set()
     for journey in trip.journeys.all():
         legs = list(journey.legs.all())
+        if not legs:
+            continue
         signature = tuple(_leg_key(leg) for leg in legs)
         if signature not in seen:
             seen.add(signature)
@@ -89,7 +91,7 @@ def find_encounters_for_trip(trip_id: int) -> list[dict]:
     """Calculate encounters without persisting results.
 
     Identical journey options are represented by their lowest-id journey.
-    Besides pairwise maximal runs, include their nonempty contiguous
+    Besides pairwise maximal stretches, include their nonempty contiguous
     intersections so that different option coverage is visible.
     """
     journeys = Journey.objects.order_by("pk").prefetch_related(
@@ -111,11 +113,11 @@ def find_encounters_for_trip(trip_id: int) -> list[dict]:
         stretches = set()
         for _, user_legs, _ in user_options:
             for _, fan_legs, _ in fan_options:
-                for run in _runs(user_legs, fan_legs):
-                    stretches.add(tuple(_leg_key(pair[0]) for pair in run))
+                for stretch in _stretches(user_legs, fan_legs):
+                    stretches.add(tuple(_leg_key(pair[0]) for pair in stretch))
 
         # Closing under intersection also finds overlap shared by three or more
-        # options, even when it is not itself a pairwise maximal run.
+        # options, even when it is not itself a pairwise maximal stretch.
         pending = list(stretches)
         while pending:
             stretch = pending.pop()

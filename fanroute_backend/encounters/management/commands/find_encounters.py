@@ -5,7 +5,7 @@ from encounters.services.encounter_finder import find_encounters_for_trip
 
 
 class Command(BaseCommand):
-    help = "Find shared travel segments for a specific Trip"
+    help = "Find Shared stretches for a specific Trip"
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -74,3 +74,12 @@ class Command(BaseCommand):
                 f"({len(legs)} leg{'s' if len(legs) > 1 else ''})"
                 f"{coverage_label}"
             )
+            journey_ids = ", ".join(map(str, result["journey_ids"]))
+            self.stdout.write(f"    User journey IDs: {journey_ids}")
+            for index, leg in enumerate(legs, start=1):
+                train = f"{leg.train_type} {leg.train_number}".strip()
+                self.stdout.write(
+                    f"    Leg {index}: {train} | {leg.origin.name} "
+                    f"{leg.departure_time:%H:%M} → {leg.destination.name} "
+                    f"{leg.arrival_time:%H:%M}"
+                )

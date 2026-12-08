@@ -20,7 +20,7 @@ function LegDisplay({ leg, shared }: { leg: Leg; shared: boolean }) {
         <span className="font-medium text-slate-800">
           {leg.train_type} {leg.train_number}
         </span>
-        {shared && <span className="text-xs text-indigo-700">Gemeinsames Segment</span>}
+        {shared && <span className="text-xs text-indigo-700">Gemeinsame Strecke</span>}
       </div>
       <div className="mt-2 flex items-center justify-between text-sm">
         <div className="text-slate-700">
@@ -40,14 +40,28 @@ function LegDisplay({ leg, shared }: { leg: Leg; shared: boolean }) {
 export default function EncounterCard({ encounter, trip }: EncounterCardProps) {
   const { other_trip, legs, journey_ids, fan_options, coverage } = encounter;
   const teamLabel = other_trip.team_name ? `Fans von ${other_trip.team_name}` : "Andere Fans";
-  const includedTimes = fan_options
+  const chronologicalOptions = [...fan_options].sort(
+    (first, second) =>
+      new Date(first.departure_time).getTime() -
+        new Date(second.departure_time).getTime() ||
+      first.id - second.id,
+  );
+  const includedTimes = chronologicalOptions
     .filter((option) => option.includes_stretch)
     .map((option) => formatTime(option.departure_time));
   const distinctJourneys = new Set(
-    trip?.journeys.map((journey) => JSON.stringify(journey.legs.map(legSignature)))
+    trip?.journeys
+      .filter((journey) => journey.legs.length > 0)
+      .map((journey) => JSON.stringify(journey.legs.map(legSignature)))
   );
   const matchingTimes = trip?.journeys
-    .filter((journey) => journey_ids.includes(journey.id))
+    .filter((journey) => journey.legs.length > 0 && journey_ids.includes(journey.id))
+    .sort(
+      (first, second) =>
+        new Date(first.departure_time).getTime() -
+          new Date(second.departure_time).getTime() ||
+        first.id - second.id,
+    )
     .map((journey) => formatTime(journey.departure_time)) ?? [];
   const stretch = legs.map(legSignature);
 
@@ -84,7 +98,7 @@ export default function EncounterCard({ encounter, trip }: EncounterCardProps) {
           Verbindungen der Fans anzeigen
         </summary>
         <div className="mt-3 space-y-4">
-          {fan_options.map((option) => {
+          {chronologicalOptions.map((option) => {
             const optionSignatures = option.legs.map(legSignature);
             const start = option.includes_stretch && stretch.length > 0
               ? optionSignatures.findIndex((_, index) =>
