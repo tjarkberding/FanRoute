@@ -45,12 +45,6 @@ class Command(BaseCommand):
         test_matches = Match.objects.filter(external_id__in=test_external_ids)
 
         test_trips = Trip.objects.filter(match__in=test_matches)
-        test_trips |= Trip.objects.filter(
-            trip_type=Trip.TripType.USER,
-            origin="Frankfurt",
-            destination="München",
-            travel_date__in=[match.kickoff.date() for match in test_matches],
-        )
         test_journeys = Journey.objects.filter(trips__in=test_trips).distinct()
 
         # Delete legs, journeys, trips

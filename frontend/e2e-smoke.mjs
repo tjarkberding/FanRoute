@@ -24,12 +24,13 @@ const trip = (id, journeys) => ({
 const trips = [
   trip(1, [journey(10, [firstLeg, sharedLeg]), journey(11, [otherLeg])]),
   trip(2, [journey(12, [firstLeg, sharedLeg]), journey(13, [{ ...firstLeg, id: 21 }, { ...sharedLeg, id: 22 }])]),
+  trip(3, [journey(14, [sharedLeg]), journey(15, [{ ...sharedLeg, id: 23, departure_time: "2026-10-10T09:10:00.000001+02:00" }])]),
 ];
 const encounter = {
   other_trip: { id: 20, trip_type: "AWAY", team_name: "Stuttgart", origin: "Frankfurt", destination: "Stuttgart" },
   legs: [sharedLeg], journey_ids: [10],
   fan_options: [
-    { id: 30, departure_time: firstLeg.departure_time, legs: [{ ...firstLeg, id: 31 }, { ...sharedLeg, id: 32 }], includes_stretch: true },
+    { id: 30, departure_time: firstLeg.departure_time, legs: [{ ...firstLeg, id: 31 }, { ...sharedLeg, id: 35, departure_time: "2026-10-10T09:10:00.000001+02:00" }, { ...sharedLeg, id: 32 }], includes_stretch: true },
     { id: 33, departure_time: otherLeg.departure_time, legs: [{ ...otherLeg, id: 34 }], includes_stretch: false },
   ],
   coverage: { included: 1, total: 2 },
@@ -44,7 +45,8 @@ try {
     await page.route("**/api/trips/", (route) => route.fulfill({ json: trips }));
     await page.route("**/api/trips/*/encounters/", (route) => {
       const singleOption = route.request().url().includes("/2/encounters/");
-      return route.fulfill({ json: { encounters: [{ ...encounter, journey_ids: singleOption ? [12, 13] : [10] }] } });
+      const microsecondOptions = route.request().url().includes("/3/encounters/");
+      return route.fulfill({ json: { encounters: [{ ...encounter, journey_ids: singleOption ? [12, 13] : microsecondOptions ? [14] : [10] }] } });
     });
 
     await page.goto(BASE_URL);
@@ -60,10 +62,15 @@ try {
     assert.match(await details.innerText(), /Abfahrt 08:00 Uhr · Enthält die gemeinsame Strecke/);
     assert.match(await details.innerText(), /Abfahrt 11:00 Uhr · Ohne gemeinsame Strecke/);
     assert.equal(await details.getByText("Gemeinsames Segment").count(), 1);
+    const optionLegs = details.locator(".space-y-2").first().locator(":scope > div");
+    assert.equal(await optionLegs.nth(1).getByText("Gemeinsames Segment").count(), 0);
+    assert.equal(await optionLegs.nth(2).getByText("Gemeinsames Segment").count(), 1);
 
-    await page.getByRole("button", { name: /Frankfurt → München/ }).click();
+    await page.getByRole("button", { name: /Frankfurt → München/ }).first().click();
     await page.getByRole("heading", { name: "Fans von Stuttgart" }).waitFor();
     assert.equal(await page.getByText("Deine passenden Reiseoptionen", { exact: false }).count(), 0);
+    await page.getByRole("button", { name: /Frankfurt → München/ }).last().click();
+    await page.getByText("Deine passenden Reiseoptionen", { exact: false }).waitFor();
   } else {
     await page.goto(BASE_URL);
     await page.getByRole("button", { name: /Frankfurt → München/ }).first().click();
