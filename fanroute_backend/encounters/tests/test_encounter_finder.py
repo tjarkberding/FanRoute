@@ -2,7 +2,6 @@ from datetime import datetime, timezone
 
 from django.test import TestCase
 
-from encounters.models import Encounter
 from encounters.services.encounter_finder import (
     find_encounter_runs,
     find_encounters_for_away_trip,
@@ -293,11 +292,8 @@ class FindEncountersForAwayTripTestCase(TestCase):
         encounters = find_encounters_for_away_trip(self.away_trip_1.id)
 
         self.assertEqual(len(encounters), 1)
-        self.assertEqual(encounters[0].encounter_legs.count(), 1)
-
-        # Verify the encounter was saved to DB
-        self.assertIsNotNone(encounters[0].id)
-        self.assertEqual(Encounter.objects.count(), 1)
+        self.assertEqual(encounters[0]["legs"], [leg_1])
+        self.assertEqual(encounters[0]["other_trip"], self.away_trip_2)
 
     def test_no_other_away_trips_on_matchday(self):
         """Should return empty list when no other Trips on that matchday"""
@@ -439,8 +435,8 @@ class FindEncountersForTripTestCase(TestCase):
         encounters = find_encounters_for_trip(user_trip.id)
 
         self.assertEqual(len(encounters), 1)
-        self.assertEqual(encounters[0].encounter_legs.count(), 1)
-        self.assertIsNotNone(encounters[0].id)
+        self.assertEqual(encounters[0]["legs"], [leg_1])
+        self.assertEqual(encounters[0]["other_trip"], away_trip)
 
     def test_user_trip_ignores_other_user_trips(self):
         """USER trip does NOT find encounters with other USER trips"""
@@ -531,7 +527,7 @@ class FindEncountersForTripTestCase(TestCase):
         encounters = find_encounters_for_trip(away_trip_1.id)
 
         self.assertEqual(len(encounters), 1)
-        self.assertEqual(encounters[0].encounter_legs.count(), 1)
+        self.assertEqual(len(encounters[0]["legs"]), 1)
 
     def test_no_encounters_when_different_travel_dates(self):
         """No encounters between trips on different dates"""

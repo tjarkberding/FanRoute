@@ -43,14 +43,17 @@ export interface OtherTrip {
   destination: string;
 }
 
-export interface EncounterLeg {
-  sequence: number;
-  leg_a: Leg;
-  leg_b: Leg;
+export interface FanOption {
+  id: number;
+  departure_time: string;
+  legs: Leg[];
+  includes_stretch: boolean;
 }
 
 export interface Encounter {
-  id: number;
   other_trip: OtherTrip;
-  encounter_legs: EncounterLeg[];
+  legs: Leg[];
+  journey_ids: number[];
+  fan_options: FanOption[];
+  coverage: { included: number; total: number };
 }

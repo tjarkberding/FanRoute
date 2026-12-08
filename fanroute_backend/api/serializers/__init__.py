@@ -4,13 +4,12 @@ from .transport import (
     JourneySerializer,
     TripSerializer,
 )
-from .encounters import EncounterLegSerializer, EncounterSerializer
+from .encounters import EncounterSerializer
 
 __all__ = [
     "StationSerializer",
     "LegSerializer",
     "JourneySerializer",
     "TripSerializer",
-    "EncounterLegSerializer",
     "EncounterSerializer",
 ]

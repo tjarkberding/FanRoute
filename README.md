@@ -11,7 +11,7 @@ The repository contains a Django REST API backend and an early React frontend th
 - Store football teams and matches.
 - Find away-team routes for a match.
 - Create and manage user trips.
-- Find encounters between a user's trip and away-fan journeys.
+- Calculate encounters between a user's trip and away-fan trips without storing them.
 - View trips and their potential encounters in a React web UI.
 
 ## Technology
@@ -107,6 +107,11 @@ To get sample data to look at, run `python manage.py create_test_data` in `fanro
 | `PATCH` | `/api/trips/{id}/` | Update a user trip |
 | `DELETE` | `/api/trips/{id}/` | Delete a user trip |
 | `GET` | `/api/trips/{id}/encounters/` | Find encounters for a trip |
+
+Encounter results are calculated on each request. Each entry identifies the fan group's trip
+and a shared stretch, the user's journey IDs containing it, and all distinct fan journey options.
+Coverage is the number of fan options containing the stretch out of the total; it is not a
+probability. Results are ordered by coverage share, then departure time.
 
 ### Journey search example
 

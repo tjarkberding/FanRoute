@@ -3,7 +3,6 @@ from datetime import datetime, timezone
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from encounters.models import Encounter, EncounterLeg
 from football.models import Team, Match
 from transport.models import Station, Journey, Leg, Trip
 
@@ -45,20 +44,14 @@ class Command(BaseCommand):
         # Get test matches
         test_matches = Match.objects.filter(external_id__in=test_external_ids)
 
-        # Delete encounters related to test data
         test_trips = Trip.objects.filter(match__in=test_matches)
+        test_trips |= Trip.objects.filter(
+            trip_type=Trip.TripType.USER,
+            origin="Frankfurt",
+            destination="München",
+            travel_date__in=[match.kickoff.date() for match in test_matches],
+        )
         test_journeys = Journey.objects.filter(trips__in=test_trips).distinct()
-        test_encounters = Encounter.objects.filter(
-            journey_a__in=test_journeys
-        ) | Encounter.objects.filter(journey_b__in=test_journeys)
-
-        encounter_leg_count = EncounterLeg.objects.filter(
-            encounter__in=test_encounters
-        ).count()
-        encounter_count = test_encounters.count()
-
-        EncounterLeg.objects.filter(encounter__in=test_encounters).delete()
-        test_encounters.delete()
 
         # Delete legs, journeys, trips
         leg_count = Leg.objects.filter(journey__in=test_journeys).count()
@@ -79,8 +72,6 @@ class Command(BaseCommand):
         station_count = Station.objects.filter(ibnr__in=test_ibnrs).count()
         Station.objects.filter(ibnr__in=test_ibnrs).delete()
 
-        self.stdout.write(f"  Deleted {encounter_leg_count} EncounterLegs")
-        self.stdout.write(f"  Deleted {encounter_count} Encounters")
         self.stdout.write(f"  Deleted {leg_count} Legs")
         self.stdout.write(f"  Deleted {journey_count} Journeys")
         self.stdout.write(f"  Deleted {trip_count} Trips")

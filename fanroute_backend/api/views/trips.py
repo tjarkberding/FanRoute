@@ -28,7 +28,5 @@ class TripViewSet(viewsets.ModelViewSet):
         """
         trip = self.get_object()
         encounters = find_encounters_for_trip(trip.id)
-        serializer = EncounterSerializer(
-            encounters, many=True, context={"user_trip_id": trip.id}
-        )
+        serializer = EncounterSerializer(encounters, many=True)
         return Response({"encounters": serializer.data})

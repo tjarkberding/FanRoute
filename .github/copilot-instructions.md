@@ -29,10 +29,9 @@ This file contains concise, actionable guidance for AI coding agents working in 
   - `mapper.py` → `MatchMapper`: maps to ORM objects; hardcoded `team_to_city` lookup.
 
 ### `encounters` app
-- **Models**: `Encounter` (`journey_a`, `journey_b`; must differ, ordered by PK), `EncounterLeg` (one matching leg pair, ordered by `sequence`).
 - **Services**:
   - `route_matcher.py` → `find_away_routes_for_match(match_id)`: creates or updates the AWAY `Trip` for a match with journeys arriving up to 3 hours before kickoff.
-  - `encounter_finder.py` → `find_encounters_for_trip(trip_id)`: finds and saves shared leg runs with all AWAY trips on the same date.
+  - `encounter_finder.py` → `find_encounters_for_trip(trip_id)`: calculates read-only shared stretches and coverage with other AWAY trips on the same travel date.
 - **Management commands**: `create_test_data [--clean]`, `find_encounters --trip_id <id>`.
 
 ### `api` app
@@ -77,5 +76,4 @@ with patch("transport.services.railway.requests.get") as mock_get:
 - `team_to_city` in `football/services/mapper.py` covers Bundesliga clubs only; other teams map to `"Unknown"`.
 - No authentication — the APIs are publicly accessible.
 - No user FK on `Trip` yet.
-- `find_encounters_for_trip` creates new `Encounter` rows on every call, so repeated calls store duplicates.
 - Not production-ready (SQLite, dev defaults).

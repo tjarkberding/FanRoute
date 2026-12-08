@@ -1,114 +1,172 @@
-from django.db import transaction
+from fractions import Fraction
 
-from encounters.models import Encounter, EncounterLeg
+from django.db.models import Prefetch
+
 from transport.models import Journey, Leg, Trip
+
+
+def _leg_key(leg: Leg) -> tuple:
+    """Use exactly the fields compared by Leg.matches."""
+    return (
+        leg.origin_id,
+        leg.destination_id,
+        leg.departure_time,
+        leg.arrival_time,
+        leg.train_number,
+    )
+
+
+def _runs(legs_a: list[Leg], legs_b: list[Leg]) -> list[list[tuple[Leg, Leg]]]:
+    """Find every maximal contiguous match, including overlapping alignments."""
+    runs = []
+    for i, leg_a in enumerate(legs_a):
+        for j, leg_b in enumerate(legs_b):
+            if not leg_a.matches(leg_b):
+                continue
+            if i and j and legs_a[i - 1].matches(legs_b[j - 1]):
+                continue
+            run = []
+            offset = 0
+            while (
+                i + offset < len(legs_a)
+                and j + offset < len(legs_b)
+                and legs_a[i + offset].matches(legs_b[j + offset])
+            ):
+                run.append((legs_a[i + offset], legs_b[j + offset]))
+                offset += 1
+            runs.append(run)
+    return runs
 
 
 def find_encounter_runs(
     journey_a: Journey, journey_b: Journey
 ) -> list[list[tuple[Leg, Leg]]]:
-    """
-    Find all common substrings (runs of consecutive matching legs) between two journeys.
-
-    Args:
-        journey_a: First journey to compare
-        journey_b: Second journey to compare
-
-    Returns:
-        List of runs, where each run is a list of consecutive matching leg pairs
-    """
-    legs_a = list(journey_a.legs.order_by("sequence"))
-    legs_b = list(journey_b.legs.order_by("sequence"))
-
-    runs = []
-    used_b_indices = set()  # Prevent double-counting
-
-    i = 0
-    while i < len(legs_a):
-        for j in range(len(legs_b)):
-            if j in used_b_indices:
-                continue
-            if legs_a[i].matches(legs_b[j]):
-                # Found start of a match — extend it as far as possible
-                run = []
-                k = 0
-                while (
-                    i + k < len(legs_a)
-                    and j + k < len(legs_b)
-                    and legs_a[i + k].matches(legs_b[j + k])
-                ):
-                    run.append((legs_a[i + k], legs_b[j + k]))
-                    used_b_indices.add(j + k)
-                    k += 1
-                runs.append(run)
-                i += k - 1
-                break
-        i += 1
-
-    return runs
-
-
-def find_encounters_for_trip(trip_id: int) -> list[Encounter]:
-    """
-    Find and save all encounters between a Trip and all AWAY trips on the same date.
-    Works for both USER and AWAY trip types.
-
-    Args:
-        trip_id: ID of the Trip to find encounters for
-
-    Returns:
-        List of created Encounter objects
-
-    Raises:
-        Trip.DoesNotExist: If the trip_id doesn't exist
-    """
-    trip = Trip.objects.prefetch_related("journeys__legs").get(id=trip_id)
-
-    # Find all AWAY trips on the same date (excluding self if it's an AWAY trip)
-    other_trips = (
-        Trip.objects.filter(trip_type=Trip.TripType.AWAY, travel_date=trip.travel_date)
-        .exclude(id=trip_id)
-        .prefetch_related("journeys__legs")
+    """Return all maximal consecutive matching leg pairs for two journeys."""
+    return _runs(
+        list(journey_a.legs.order_by("sequence", "pk")),
+        list(journey_b.legs.order_by("sequence", "pk")),
     )
 
-    encounters = []
 
-    with transaction.atomic():
-        for my_journey in trip.journeys.all():
-            for other_trip in other_trips:
-                for other_journey in other_trip.journeys.all():
-                    runs = find_encounter_runs(my_journey, other_journey)
-
-                    for run in runs:
-                        # Create Encounter
-                        encounter = Encounter(
-                            journey_a=my_journey, journey_b=other_journey
-                        )
-                        encounter.save()
-
-                        # Create EncounterLegs
-                        for sequence, (leg_a, leg_b) in enumerate(run, start=1):
-                            EncounterLeg.objects.create(
-                                encounter=encounter,
-                                leg_a=leg_a,
-                                leg_b=leg_b,
-                                sequence=sequence,
-                            )
-
-                        encounters.append(encounter)
-
-    return encounters
+def _distinct_options(trip: Trip) -> list[tuple[Journey, list[Leg], tuple]]:
+    options = []
+    seen = set()
+    for journey in trip.journeys.all():
+        legs = list(journey.legs.all())
+        signature = tuple(_leg_key(leg) for leg in legs)
+        if signature not in seen:
+            seen.add(signature)
+            options.append((journey, legs, signature))
+    return options
 
 
-def find_encounters_for_away_trip(away_trip_id: int) -> list[Encounter]:
+def _intersections(first: tuple, second: tuple) -> set[tuple]:
+    """Find maximal contiguous intersections of two stretches."""
+    result = set()
+    for i, leg in enumerate(first):
+        for j, other_leg in enumerate(second):
+            if leg != other_leg or (i and j and first[i - 1] == second[j - 1]):
+                continue
+            end = 0
+            while (
+                i + end < len(first)
+                and j + end < len(second)
+                and first[i + end] == second[j + end]
+            ):
+                end += 1
+            result.add(first[i : i + end])
+    return result
+
+
+def _contains(option: tuple, stretch: tuple) -> bool:
+    return any(
+        option[i : i + len(stretch)] == stretch
+        for i in range(len(option) - len(stretch) + 1)
+    )
+
+
+def find_encounters_for_trip(trip_id: int) -> list[dict]:
+    """Calculate encounters without persisting results.
+
+    Identical journey options are represented by their lowest-id journey.
+    Besides pairwise maximal runs, include their nonempty contiguous
+    intersections so that different option coverage is visible.
     """
-    Legacy function for backward compatibility.
-    Now just calls find_encounters_for_trip().
+    journeys = Journey.objects.order_by("pk").prefetch_related(
+        Prefetch("legs", queryset=Leg.objects.order_by("sequence", "pk"))
+    )
+    prefetch = Prefetch("journeys", queryset=journeys)
+    trip = Trip.objects.prefetch_related(prefetch).get(pk=trip_id)
+    other_trips = (
+        Trip.objects.filter(trip_type=Trip.TripType.AWAY, travel_date=trip.travel_date)
+        .exclude(pk=trip_id)
+        .order_by("pk")
+        .prefetch_related(prefetch)
+    )
+    user_options = _distinct_options(trip)
+    results = []
 
-    Args:
-        away_trip_id: ID of the Trip (with type=AWAY) to find encounters for
+    for other_trip in other_trips:
+        fan_options = _distinct_options(other_trip)
+        stretches = set()
+        for _, user_legs, _ in user_options:
+            for _, fan_legs, _ in fan_options:
+                for run in _runs(user_legs, fan_legs):
+                    stretches.add(tuple(_leg_key(pair[0]) for pair in run))
 
-    Returns:
-        List of created Encounter objects
-    """
+        # Closing under intersection also finds overlap shared by three or more
+        # options, even when it is not itself a pairwise maximal run.
+        pending = list(stretches)
+        while pending:
+            stretch = pending.pop()
+            for other in list(stretches):
+                for intersection in _intersections(stretch, other):
+                    if intersection not in stretches:
+                        stretches.add(intersection)
+                        pending.append(intersection)
+
+        for stretch in stretches:
+            legs = None
+            for _, user_legs, signature in user_options:
+                for index in range(len(signature) - len(stretch) + 1):
+                    if signature[index : index + len(stretch)] == stretch:
+                        legs = user_legs[index : index + len(stretch)]
+                        break
+                if legs is not None:
+                    break
+            options = [
+                {"journey": journey, "includes_stretch": _contains(signature, stretch)}
+                for journey, _, signature in fan_options
+            ]
+            journey_ids = [
+                journey.pk for journey, _, signature in user_options
+                if _contains(signature, stretch)
+            ]
+            included = sum(option["includes_stretch"] for option in options)
+            results.append(
+                {
+                    "other_trip": other_trip,
+                    "legs": legs,
+                    "journey_ids": journey_ids,
+                    "fan_options": options,
+                    "coverage": {"included": included, "total": len(options)},
+                }
+            )
+
+    results.sort(
+        key=lambda result: (
+            -Fraction(result["coverage"]["included"], result["coverage"]["total"]),
+            result["legs"][0].departure_time,
+            result["legs"][0].journey_id,
+            result["legs"][0].sequence,
+            result["legs"][-1].arrival_time,
+            result["other_trip"].pk,
+            tuple(leg.pk for leg in result["legs"]),
+        )
+    )
+    return results
+
+
+def find_encounters_for_away_trip(away_trip_id: int) -> list[dict]:
+    """Backward-compatible alias for the read-only calculation."""
     return find_encounters_for_trip(away_trip_id)
