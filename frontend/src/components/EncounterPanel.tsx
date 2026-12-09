@@ -1,16 +1,19 @@
-import type { Encounter } from "../types";
+import type { Encounter, Trip } from "../types";
+import { legSignature } from "../legSignature";
 import EncounterCard from "./EncounterCard";
 
 interface EncounterPanelProps {
   encounters: Encounter[] | null;
   loading: boolean;
   error: string | null;
+  trip: Trip | null;
 }
 
 export default function EncounterPanel({
   encounters,
   loading,
   error,
+  trip,
 }: EncounterPanelProps) {
   if (loading) {
     return (
@@ -57,7 +60,11 @@ export default function EncounterPanel({
 
       <div className="grid gap-4">
         {encounters.map((encounter) => (
-          <EncounterCard key={encounter.id} encounter={encounter} />
+          <EncounterCard
+            key={JSON.stringify([encounter.other_trip.id, encounter.legs.map(legSignature)])}
+            encounter={encounter}
+            trip={trip}
+          />
         ))}
       </div>
     </div>

@@ -6,11 +6,11 @@ This file provides operational guidance for AI coding agents working in this rep
 
 ## 1. Project Overview
 
-- **Type**: Full-stack web application — Django backend (`fanroute_backend`) + React frontend (planned).
+- **Type**: Full-stack web application — Django backend (`fanroute_backend`) + React frontend (`frontend`).
 - **Purpose**: Help football fans plan away trips by scanning for potential encounters with other fan groups.
 - **Backend**: Django 5.2.7 with four apps: `transport`, `football`, `encounters`, `api`.
 - **API**: Django REST Framework provides RESTful endpoints for journey search and trip management.
-- **Frontend**: React (to be developed) — will consume Django REST APIs.
+- **Frontend**: React — consumes Django REST APIs.
 - **Database**: SQLite at `fanroute_backend/db.sqlite3`.
 - **Package Manager**: `uv` (lockfile at `fanroute_backend/uv.lock`).
 
@@ -83,7 +83,7 @@ python manage.py find_encounters --trip_id <id>
 - Domain logic belongs in `encounters/services/`, not in views.
 
 ### Naming Conventions
-- **Models**: `PascalCase` (e.g., `Station`, `Journey`, `Encounter`).
+- **Models**: `PascalCase` (e.g., `Station`, `Journey`, `Trip`).
 - **Services/Classes**: `PascalCase` (e.g., `RailwayService`, `JourneyMapper`).
 - **Methods/functions**: `snake_case` (e.g., `get_journeys`, `find_away_route_for_match`).
 - **Constants**: `UPPER_SNAKE_CASE`.
@@ -164,10 +164,9 @@ Each app has: `models.py`, `views.py`, `admin.py`, `migrations/`, `services/`.
   - `mapper.py` → `MatchMapper`: maps to ORM objects (contains `team_to_city` lookup)
 
 ### Encounters App (`encounters/`)
-- **Models**: `Encounter`, `EncounterLeg`
 - **Services**:
   - `route_matcher.py` → `find_away_routes_for_match(match_id)`: finds journeys for an away team
-  - `encounter_finder.py` → `find_encounters_for_trip(trip_id)`: finds encounters between fan groups on same matchday
+  - `encounter_finder.py` → `find_encounters_for_trip(trip_id)`: calculates read-only encounters between trips on the same travel date, including shared stretches and coverage
 
 ### API App (`api/`)
 - **Purpose**: Django REST Framework API providing RESTful endpoints

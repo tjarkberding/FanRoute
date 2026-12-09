@@ -1,41 +1,34 @@
 from rest_framework import serializers
-from encounters.models import Encounter, EncounterLeg
+
 from .transport import LegSerializer
 
 
-class EncounterLegSerializer(serializers.ModelSerializer):
-    leg_a = LegSerializer(read_only=True)
-    leg_b = LegSerializer(read_only=True)
+class EncounterTripSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    trip_type = serializers.CharField()
+    team_name = serializers.SerializerMethodField()
+    origin = serializers.CharField()
+    destination = serializers.CharField()
 
-    class Meta:
-        model = EncounterLeg
-        fields = ["sequence", "leg_a", "leg_b"]
+    def get_team_name(self, obj):
+        return obj.team.name if obj.team else None
 
 
-class EncounterSerializer(serializers.ModelSerializer):
-    encounter_legs = EncounterLegSerializer(many=True, read_only=True)
-    other_trip = serializers.SerializerMethodField()
+class FanOptionSerializer(serializers.Serializer):
+    id = serializers.IntegerField(source="journey.id")
+    departure_time = serializers.DateTimeField(source="journey.departure_time")
+    legs = LegSerializer(source="journey.legs", many=True, read_only=True)
+    includes_stretch = serializers.BooleanField()
 
-    class Meta:
-        model = Encounter
-        fields = ["id", "other_trip", "encounter_legs"]
 
-    def get_other_trip(self, obj):
-        """Return the 'other' trip (not the user's trip)."""
-        user_trip_id = self.context.get("user_trip_id")
+class EncounterCoverageSerializer(serializers.Serializer):
+    included = serializers.IntegerField()
+    total = serializers.IntegerField()
 
-        # Find which journey belongs to the other trip
-        trip_a = obj.journey_a.trips.first()
-        trip_b = obj.journey_b.trips.first()
 
-        other_trip = trip_b if (trip_a and trip_a.id == user_trip_id) else trip_a
-
-        if other_trip:
-            return {
-                "id": other_trip.id,
-                "trip_type": other_trip.trip_type,
-                "team_name": other_trip.team.name if other_trip.team else None,
-                "origin": other_trip.origin,
-                "destination": other_trip.destination,
-            }
-        return None
+class EncounterSerializer(serializers.Serializer):
+    other_trip = EncounterTripSerializer()
+    legs = LegSerializer(many=True, read_only=True)
+    journey_ids = serializers.ListField(child=serializers.IntegerField())
+    fan_options = FanOptionSerializer(many=True)
+    coverage = EncounterCoverageSerializer()

@@ -5,7 +5,7 @@ from encounters.services.encounter_finder import find_encounters_for_trip
 
 
 class Command(BaseCommand):
-    help = "Find all encounters for a specific Trip on its travel date"
+    help = "Find Shared stretches for a specific Trip"
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -40,35 +40,46 @@ class Command(BaseCommand):
                 )
             )
 
-        encounters = find_encounters_for_trip(trip_id)
+        coverage_results = find_encounters_for_trip(trip_id)
 
-        if not encounters:
+        if not coverage_results:
             self.stdout.write(self.style.WARNING("No encounters found."))
             return
 
-        self.stdout.write(self.style.SUCCESS(f"Found {len(encounters)} encounter(s):"))
+        self.stdout.write(
+            self.style.SUCCESS(f"Found {len(coverage_results)} encounter(s):")
+        )
 
-        for encounter in encounters:
-            trip_a = encounter.journey_a.trips.first()
-            trip_b = encounter.journey_b.trips.first()
+        def trip_label(selected_trip):
+            if selected_trip.trip_type == Trip.TripType.AWAY and selected_trip.team:
+                return selected_trip.team.name
+            return f"User ({selected_trip.origin})"
 
-            def trip_label(t):
-                if not t:
-                    return "?"
-                if t.trip_type == "AWAY" and t.team:
-                    return t.team.name
-                return f"User ({t.origin})"
+        for result in coverage_results:
+            other_trip = result["other_trip"]
+            legs = result["legs"]
+            if not legs:
+                continue
 
-            label_a = trip_label(trip_a)
-            label_b = trip_label(trip_b)
-
-            num_legs = encounter.encounter_legs.count()
-            first_leg = encounter.encounter_legs.first()
-            last_leg = encounter.encounter_legs.last()
-
-            if first_leg:
+            first_leg = legs[0]
+            last_leg = legs[-1]
+            coverage = result.get("coverage")
+            if isinstance(coverage, dict):
+                coverage_label = f" (coverage {coverage['included']}/{coverage['total']})"
+            else:
+                coverage_label = ""
+            self.stdout.write(
+                f"  • {trip_label(trip)} ↔ {trip_label(other_trip)}: "
+                f"{first_leg.origin.name} → {last_leg.destination.name} "
+                f"({len(legs)} leg{'s' if len(legs) > 1 else ''})"
+                f"{coverage_label}"
+            )
+            journey_ids = ", ".join(map(str, result["journey_ids"]))
+            self.stdout.write(f"    User journey IDs: {journey_ids}")
+            for index, leg in enumerate(legs, start=1):
+                train = f"{leg.train_type} {leg.train_number}".strip()
                 self.stdout.write(
-                    f"  • {label_a} ↔ {label_b}: "
-                    f"{first_leg.leg_a.origin.name} → {last_leg.leg_a.destination.name} "
-                    f"({num_legs} leg{'s' if num_legs > 1 else ''})"
+                    f"    Leg {index}: {train} | {leg.origin.name} "
+                    f"{leg.departure_time:%H:%M} → {leg.destination.name} "
+                    f"{leg.arrival_time:%H:%M}"
                 )

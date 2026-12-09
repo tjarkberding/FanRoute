@@ -87,6 +87,7 @@ function App() {
               encounters={encounters}
               loading={encountersLoading}
               error={encountersError}
+              trip={trips.find((trip) => trip.id === selectedTripId) ?? null}
             />
           </div>
         </div>
