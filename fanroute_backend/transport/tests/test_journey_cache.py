@@ -147,3 +147,23 @@ class JourneyCacheTestCase(TestCase):
         self.assertEqual(len(self.search(api, max_results=2)), 2)
         self.assertEqual(len(self.search(api)), 3)
         self.assertEqual(len(api.params_for("/v6/plan")), 2)
+
+    def test_a_delay_does_not_change_the_identity_of_a_journey(self):
+        def delayed_by(minutes):
+            data = itinerary(
+                f"2026-03-15T15:{minutes:02}:00Z", f"2026-03-15T19:{minutes:02}:00Z"
+            )
+            data["legs"][0]["scheduledStartTime"] = "2026-03-15T15:00:00Z"
+            data["legs"][0]["scheduledEndTime"] = "2026-03-15T19:00:00Z"
+            return data
+
+        api = FakeTransitous([delayed_by(0)])
+        punctual = self.search(api)
+        api.itineraries = [delayed_by(7)]
+
+        delayed = self.search(api, force_refresh=True)
+
+        self.assertEqual([j.pk for j in delayed], [j.pk for j in punctual])
+        self.assertEqual(delayed[0].legs.get().departure_time, utc(15))
+        self.assertEqual(delayed[0].arrival_time, utc(19))
+        self.assertEqual(Journey.objects.count(), 1)

@@ -50,8 +50,13 @@ class JourneyMapper:
         return {
             'origin': self._get_or_create_station(leg_data['from']),
             'destination': self._get_or_create_station(leg_data['to']),
-            'departure_time': self._parse_or_define_time(leg_data.get('startTime')),
-            'arrival_time': self._parse_or_define_time(leg_data.get('endTime')),
+            # Scheduled times, so that a delay does not make it a different Leg.
+            'departure_time': self._parse_or_define_time(
+                leg_data.get('scheduledStartTime') or leg_data.get('startTime')
+            ),
+            'arrival_time': self._parse_or_define_time(
+                leg_data.get('scheduledEndTime') or leg_data.get('endTime')
+            ),
             'train_type': train_type,
             'train_number': train_number,
         }
