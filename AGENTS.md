@@ -53,6 +53,21 @@ python manage.py test transport.tests.test_railway_service
 & .\fanroute_backend\.venv\Scripts\Activate.ps1; cd .\fanroute_backend; python manage.py test
 ```
 
+### Frontend
+```powershell
+cd frontend
+npm ci
+npm run lint
+npm run build
+npm run smoke                       # starts Vite; needs Django running with create_test_data loaded
+$env:SMOKE_MOCKS="1"; npm run smoke # mocked API, no backend needed
+```
+
+### Glossary check
+```powershell
+python scripts/check_glossary.py    # fails on terms GLOSSARY.md says to avoid; CI runs it too
+```
+
 ### Migrations
 ```powershell
 python manage.py makemigrations
@@ -150,7 +165,7 @@ Each app has: `models.py`, `views.py`, `admin.py`, `migrations/`, `services/`.
 
 ### Transport App (`transport/`)
 - **Models**: `Station`, `Journey`, `Leg`, `Trip`
-  - `Leg.matches(other)`: checks if two legs represent the same train segment
+  - `Leg.matches(other)`: checks if two legs represent the same Leg
   - `Trip`: represents a journey with `TripType` choices (AWAY, USER)
 - **Services**:
   - `railway.py` → `RailwayService`: fetches from `https://v6.db.transport.rest`

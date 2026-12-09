@@ -45,7 +45,7 @@ class Leg(models.Model):
         return f"{self.origin} ({self.departure_time.strftime('%d.%m %H:%M')}) → {self.destination} ({self.arrival_time.strftime('%d.%m %H:%M')})"
 
     def matches(self, other: "Leg") -> bool:
-        """Check if this leg represents the same train segment as another leg."""
+        """Check if this leg represents the same Leg as another Leg."""
         return (
             self.origin_id == other.origin_id
             and self.destination_id == other.destination_id
