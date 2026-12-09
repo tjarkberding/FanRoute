@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  glossary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Terms the glossary says to avoid
+        run: python3 scripts/check_glossary.py
+
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fanroute_backend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - name: Tests
+        run: uv run python manage.py test
+      - name: No missing migrations
+        run: uv run python manage.py makemigrations --check --dry-run
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Smoke test with mocked API
+        run: npm run smoke
+        env:
+          SMOKE_MOCKS: "1"
+
+  smoke:
+    # The full stack: Django with demo data behind Vite's /api proxy.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Start backend with demo data
+        working-directory: fanroute_backend
+        run: |
+          uv sync --locked
+          uv run python manage.py migrate
+          uv run python manage.py create_test_data
+          nohup uv run python manage.py runserver 127.0.0.1:8000 --noreload > ../django.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8000/api/trips/ > /dev/null && exit 0
+            sleep 1
+          done
+          cat ../django.log
+          exit 1
+      - name: Install frontend and browser
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Smoke test against the backend
+        working-directory: frontend
+        run: npm run smoke
