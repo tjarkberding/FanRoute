@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 from transport.models import Journey, JourneySearch
+from transport.services.journey_cache import JourneyCache
 from transport.services.mapper import JourneyMapper
 from transport.services.station_identity import station_key
 
@@ -69,6 +70,7 @@ class RailwayService:
     def __init__(self):
         self.BASE_URL = "https://api.transitous.org/api"
         self.mapper = JourneyMapper()
+        self.cache = JourneyCache()
 
     def get_or_fetch_journeys(
         self,
@@ -81,7 +83,7 @@ class RailwayService:
         force_refresh: bool = False,
     ) -> list[Journey]:
         """
-        Get journeys from DB or fetch from API.
+        Answer a search from the cache, or fetch it from the API.
 
         Args:
             origin: Origin city name
@@ -91,57 +93,37 @@ class RailwayService:
             mode: 'arrival' - filter by arrival_time window
                   'departure' - filter by departure_time window
             max_results: Maximum number of journeys to return
-            force_refresh: If True, skip DB check and fetch fresh from API
+            force_refresh: If True, replace the cached answer by a fresh one
 
         Returns:
             List of Journey objects
         """
-        time_field = "arrival_time" if mode == "arrival" else "departure_time"
+        mode = JourneySearch.Mode(mode)
         endpoints = self._find_endpoints(origin, destination)
         if not endpoints:
             return []
 
-        search_keys = endpoints.search_keys
-        earliest_time, latest_time = _berlin_time(earliest_time), _berlin_time(latest_time)
-        existing = Journey.objects.filter(
-            **search_keys,
-            **{f"{time_field}__gte": earliest_time},
-            **{f"{time_field}__lte": latest_time},
-        ).order_by(f"-{time_field}")
         search = {
-            **search_keys,
+            **endpoints.search_keys,
             "mode": mode,
-            "earliest_time": earliest_time,
-            "latest_time": latest_time,
+            "earliest_time": _berlin_time(earliest_time),
+            "latest_time": _berlin_time(latest_time),
             "max_results": max_results,
         }
+        if not force_refresh and (cached := self.cache.find(search)):
+            return cached
 
-        if not force_refresh:
-            cached = list(existing[:max_results])
-            if len(cached) >= max_results or (
-                cached and JourneySearch.objects.filter(**search).exists()
-            ):
-                return cached
-
-        # Fetch from API. Always ask for a full result set: the same time yields
-        # the same trains first, and already saved ones are not saved again.
-        api_kwargs = {
-            "start": endpoints.origin.geocode_id,
-            "destination": endpoints.destination.geocode_id,
-            "results": max_results,
-        }
-        if mode == "arrival":
-            api_kwargs["arrival_time"] = latest_time
+        if mode == JourneySearch.Mode.ARRIVAL:
+            time = {"arrival_time": search["latest_time"]}
         else:
-            api_kwargs["departure_time"] = earliest_time
-
-        self.mapper.create_journeys(self._plan_journeys(**api_kwargs), **search_keys)
-
-        # Return combined results from DB
-        results = list(existing[:max_results])
-        if results:
-            JourneySearch.objects.get_or_create(**search)
-        return results
+            time = {"departure_time": search["earliest_time"]}
+        api_journeys = self._plan_journeys(
+            start=endpoints.origin.geocode_id,
+            destination=endpoints.destination.geocode_id,
+            results=max_results,
+            **time,
+        )
+        return self.cache.store(search, self.mapper.create_journeys(api_journeys))
 
     def get_journeys(
         self,
@@ -179,11 +161,14 @@ class RailwayService:
             "detailedLegs": "false",
             "transitModes": TRANSIT_MODES,
         }
+        return self._get("/v6/plan", params).get("itineraries", [])
+
+    def _get(self, path: str, params: dict):
         response = requests.get(
-            f"{self.BASE_URL}/v6/plan", params=params, headers={"User-Agent": USER_AGENT}
+            f"{self.BASE_URL}{path}", params=params, headers={"User-Agent": USER_AGENT}
         )
         response.raise_for_status()
-        return response.json().get("itineraries", [])
+        return response.json()
 
     def get_and_save_journeys(
         self,
@@ -193,15 +178,9 @@ class RailwayService:
         arrival_time: Optional[datetime] = None,
         results: int = 5,
     ) -> list[Journey]:
-        endpoints = self._find_endpoints(start, destination)
-        if not endpoints:
-            return []
-
-        api_data = self._plan_journeys(
-            endpoints.origin.geocode_id, endpoints.destination.geocode_id,
-            departure_time, arrival_time, results,
+        return self.mapper.create_journeys(
+            self.get_journeys(start, destination, departure_time, arrival_time, results)
         )
-        return self.mapper.create_journeys(api_data, **endpoints.search_keys)
 
     def find_main_station(self, city: str) -> Optional[MainStation]:
         """Resolve a city name to that German city's most important rail station."""
@@ -213,11 +192,8 @@ class RailwayService:
             "language": "de",
             "numResults": 10,
         }
-        response = requests.get(
-            f"{self.BASE_URL}/v1/geocode", params=params, headers={"User-Agent": USER_AGENT}
-        )
-        response.raise_for_status()
-        candidates = [m for m in response.json() if _is_in_german_city(m, query)]
+        matches = self._get("/v1/geocode", params)
+        candidates = [m for m in matches if _is_in_german_city(m, query)]
         if not candidates:
             return None
         best = max(candidates, key=lambda m: m.get("importance", 0))

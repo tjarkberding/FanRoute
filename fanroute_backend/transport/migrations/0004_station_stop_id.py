@@ -2,8 +2,9 @@ from django.db import migrations, models
 
 
 def clear_transport_cache(apps, schema_editor):
-    apps.get_model("transport", "Journey").objects.using(schema_editor.connection.alias).all().delete()
-    apps.get_model("transport", "Station").objects.using(schema_editor.connection.alias).all().delete()
+    database = schema_editor.connection.alias
+    for model in ("Journey", "Station"):
+        apps.get_model("transport", model).objects.using(database).all().delete()
 
 
 class Migration(migrations.Migration):
@@ -20,16 +21,6 @@ class Migration(migrations.Migration):
             name="stop_id",
             field=models.CharField(max_length=255, unique=True),
         ),
-        migrations.AddField(
-            model_name="journey",
-            name="search_origin_id",
-            field=models.CharField(blank=True, default="", max_length=255),
-        ),
-        migrations.AddField(
-            model_name="journey",
-            name="search_destination_id",
-            field=models.CharField(blank=True, default="", max_length=255),
-        ),
         migrations.CreateModel(
             name="JourneySearch",
             fields=[
@@ -38,10 +29,15 @@ class Migration(migrations.Migration):
                 )),
                 ("search_origin_id", models.CharField(max_length=255)),
                 ("search_destination_id", models.CharField(max_length=255)),
-                ("mode", models.CharField(max_length=10)),
+                ("mode", models.CharField(
+                    choices=[("arrival", "Arrival"), ("departure", "Departure")], max_length=10,
+                )),
                 ("earliest_time", models.DateTimeField()),
                 ("latest_time", models.DateTimeField()),
                 ("max_results", models.PositiveIntegerField()),
+                ("journeys", models.ManyToManyField(
+                    related_name="searches", to="transport.journey",
+                )),
             ],
             options={
                 "constraints": [models.UniqueConstraint(

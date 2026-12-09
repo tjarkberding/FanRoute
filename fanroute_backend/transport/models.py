@@ -19,10 +19,6 @@ class Journey(models.Model):
     )
     departure_time = models.DateTimeField()
     arrival_time = models.DateTimeField()
-    # Station keys the Journey was searched for. They can differ from origin and
-    # destination, e.g. when a train leaves from a separate low-level station.
-    search_origin_id = models.CharField(max_length=255, blank=True, default="")
-    search_destination_id = models.CharField(max_length=255, blank=True, default="")
 
     def __str__(self) -> str:
         return f"{self.origin} ({self.departure_time.strftime('%d.%m %H:%M')}) → {self.destination} ({self.arrival_time.strftime('%d.%m %H:%M')})"
@@ -61,18 +57,30 @@ class Leg(models.Model):
 
 
 class JourneySearch(models.Model):
-    """A journey search the API has answered, so that repeating it uses the cache.
+    """A journey search the API has answered, with the Journeys of that answer.
 
-    A time window often holds fewer Journeys than were asked for, so counting the
-    cached Journeys alone cannot tell whether the API was already asked.
+    Repeating the same search returns exactly these. The station keys are those of
+    the searched stations, which can differ from a Journey's origin and destination,
+    e.g. when a train leaves from a separate low-level station.
     """
+
+    class Mode(models.TextChoices):
+        """Which time of a Journey the search window applies to."""
+
+        ARRIVAL = "arrival", "Arrival"
+        DEPARTURE = "departure", "Departure"
+
+        @property
+        def time_field(self) -> str:
+            return f"{self.value}_time"
 
     search_origin_id = models.CharField(max_length=255)
     search_destination_id = models.CharField(max_length=255)
-    mode = models.CharField(max_length=10)
+    mode = models.CharField(max_length=10, choices=Mode.choices)
     earliest_time = models.DateTimeField()
     latest_time = models.DateTimeField()
     max_results = models.PositiveIntegerField()
+    journeys = models.ManyToManyField(Journey, related_name="searches")
 
     class Meta:
         constraints = [

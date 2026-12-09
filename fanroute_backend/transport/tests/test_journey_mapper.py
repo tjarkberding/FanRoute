@@ -233,7 +233,7 @@ class CreateLegsTestCase(TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Tests for _create_journey
+# Tests for _get_or_create_journey
 # ---------------------------------------------------------------------------
 
 
@@ -242,7 +242,7 @@ class CreateJourneyTestCase(TestCase):
         self.mapper = JourneyMapper()
 
     def test_create_journey_with_complete_data(self):
-        journey = self.mapper._create_journey(SINGLE_LEG_JOURNEY)
+        journey = self.mapper._get_or_create_journey(SINGLE_LEG_JOURNEY)
 
         self.assertIsNotNone(journey)
         self.assertIsInstance(journey, Journey)
@@ -251,32 +251,32 @@ class CreateJourneyTestCase(TestCase):
         self.assertEqual(journey.destination.name, "München Hbf")
 
     def test_create_journey_returns_none_for_empty_legs(self):
-        result = self.mapper._create_journey({"legs": []})
+        result = self.mapper._get_or_create_journey({"legs": []})
 
         self.assertIsNone(result)
         self.assertEqual(Journey.objects.count(), 0)
 
     def test_create_journey_returns_none_for_missing_legs_key(self):
-        result = self.mapper._create_journey({})
+        result = self.mapper._get_or_create_journey({})
 
         self.assertIsNone(result)
         self.assertEqual(Journey.objects.count(), 0)
 
     def test_create_journey_uses_first_and_last_leg(self):
-        journey = self.mapper._create_journey(TWO_LEG_JOURNEY)
+        journey = self.mapper._get_or_create_journey(TWO_LEG_JOURNEY)
 
         # Origin comes from the first leg, destination from the last
         self.assertEqual(journey.origin.name, "Frankfurt(Main)Hbf")
         self.assertEqual(journey.destination.name, "München Hbf")
 
     def test_create_journey_creates_associated_legs(self):
-        journey = self.mapper._create_journey(TWO_LEG_JOURNEY)
+        journey = self.mapper._get_or_create_journey(TWO_LEG_JOURNEY)
 
         self.assertEqual(journey.legs.count(), 2)
 
     def test_walking_at_both_ends_does_not_define_journey(self):
         walk = {"mode": "WALK"}
-        journey = self.mapper._create_journey(make_journey(walk, make_leg(), walk))
+        journey = self.mapper._get_or_create_journey(make_journey(walk, make_leg(), walk))
         leg = journey.legs.get()
         self.assertEqual(journey.origin, leg.origin)
         self.assertEqual(journey.destination, leg.destination)
@@ -285,7 +285,7 @@ class CreateJourneyTestCase(TestCase):
         self.assertEqual(leg.sequence, 1)
 
     def test_only_walk_does_not_create_journey(self):
-        self.assertIsNone(self.mapper._create_journey(make_journey({"mode": "WALK"})))
+        self.assertIsNone(self.mapper._get_or_create_journey(make_journey({"mode": "WALK"})))
         self.assertEqual(Journey.objects.count(), 0)
 
 

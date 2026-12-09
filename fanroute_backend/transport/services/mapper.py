@@ -4,24 +4,15 @@ from transport.services.station_identity import station_key
 
 class JourneyMapper:
     
-    def create_journeys(
-        self,
-        api_journeys: list[dict],
-        search_origin_id: str = "",
-        search_destination_id: str = "",
-    ) -> list[Journey]:
-        search = {
-            "search_origin_id": search_origin_id,
-            "search_destination_id": search_destination_id,
-        }
+    def create_journeys(self, api_journeys: list[dict]) -> list[Journey]:
         journeys = {}
         for data in api_journeys:
-            if journey := self._create_journey(data, search):
+            if journey := self._get_or_create_journey(data):
                 journeys[journey.pk] = journey
         return list(journeys.values())
 
-    def _create_journey(self, data: dict, search: dict[str, str] | None = None) -> Journey | None:
-        """Save one API itinerary, or return the Journey already saved for the same search."""
+    def _get_or_create_journey(self, data: dict) -> Journey | None:
+        """Save one API itinerary, or return the Journey already saved for it."""
         legs_data = data.get('legs', [])
         transit_legs = [leg for leg in legs_data if leg.get('mode') != 'WALK']
         if not transit_legs:
@@ -33,9 +24,6 @@ class JourneyMapper:
             'destination': legs[-1].destination,
             'departure_time': legs[0].departure_time,
             'arrival_time': legs[-1].arrival_time,
-            'search_origin_id': '',
-            'search_destination_id': '',
-            **(search or {}),
         }
         if saved := self._find_saved_journey(fields, legs):
             return saved
