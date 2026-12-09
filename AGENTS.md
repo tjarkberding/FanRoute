@@ -226,7 +226,6 @@ Each app has: `models.py`, `views.py`, `admin.py`, `migrations/`, `services/`.
 
 - Django >= 5.2.7
 - djangorestframework >= 3.15.2
-- pyhafas >= 0.6.1
 - python-dotenv >= 1.2.1
 - certifi >= 2025.10.5
 - Python >= 3.12
