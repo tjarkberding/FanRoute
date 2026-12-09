@@ -1,0 +1,25 @@
+# Startet den Copilot Cloud Agent, sobald ein Issue das Label "ready-for-agent" bekommt.
+# Benötigt das Secret COPILOT_ASSIGN_TOKEN: ein Token eines echten Benutzers (fine-grained PAT)
+# mit Lese-/Schreibrechten für Issues, Pull requests, Contents und Metadata.
+# GITHUB_TOKEN kann Copilot nicht zuweisen.
+name: Assign Copilot to ready issues
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  assign:
+    if: github.event.label.name == 'ready-for-agent'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assign issue to Copilot
+        env:
+          GH_TOKEN: ${{ secrets.COPILOT_ASSIGN_TOKEN }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          gh api -X POST "repos/$REPO/issues/$ISSUE/assignees" \
+            -f 'assignees[]=copilot-swe-agent[bot]'
