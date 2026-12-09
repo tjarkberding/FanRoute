@@ -12,49 +12,51 @@ from transport.services.railway import RailwayService
 # ---------------------------------------------------------------------------
 
 MOCK_LOCATIONS_RESPONSE = [
-    {"type": "station", "id": "8000105", "name": "Frankfurt(Main)Hbf"},
-    {"type": "stop", "id": "8000261", "name": "München Hbf"},
-    {"type": "poi", "id": "990001", "name": "Some Museum"},  # must be filtered
-    {"type": "address", "id": "990002", "name": "Some Street 1"},  # must be filtered
+    {"type": "STOP", "id": "platform", "parentId": "8000105", "name": "Frankfurt(Main)Hbf"},
+    {"type": "STOP", "id": "8000261", "name": "München Hbf"},
+    {"type": "PLACE", "id": "990001", "name": "Some Museum"},
+    {"type": "ADDRESS", "id": "990002", "name": "Some Street 1"},
 ]
 
 MOCK_JOURNEY_RESPONSE = {
-    "journeys": [
+    "itineraries": [
         {
             "legs": [
                 {
-                    "origin": {
-                        "id": "8000105",
+                    "from": {
+                        "stopId": "8000105",
                         "name": "Frankfurt(Main)Hbf",
                         "type": "station",
                     },
-                    "destination": {
-                        "id": "8000261",
+                    "to": {
+                        "stopId": "8000261",
                         "name": "München Hbf",
                         "type": "station",
                     },
-                    "departure": "2026-03-15T15:30:00+01:00",
-                    "arrival": "2026-03-15T19:45:00+01:00",
-                    "line": {"productName": "ICE", "fahrtNr": 1234},
+                    "startTime": "2026-03-15T15:30:00+01:00",
+                    "endTime": "2026-03-15T19:45:00+01:00",
+                    "mode": "HIGHSPEED_RAIL",
+                    "tripShortName": "ICE 1234",
                 }
             ]
         },
         {
             "legs": [
                 {
-                    "origin": {
-                        "id": "8000105",
+                    "from": {
+                        "stopId": "8000105",
                         "name": "Frankfurt(Main)Hbf",
                         "type": "station",
                     },
-                    "destination": {
-                        "id": "8000261",
+                    "to": {
+                        "stopId": "8000261",
                         "name": "München Hbf",
                         "type": "station",
                     },
-                    "departure": "2026-03-15T17:00:00+01:00",
-                    "arrival": "2026-03-15T21:10:00+01:00",
-                    "line": {"productName": "IC", "fahrtNr": 5678},
+                    "startTime": "2026-03-15T17:00:00+01:00",
+                    "endTime": "2026-03-15T21:10:00+01:00",
+                    "mode": "LONG_DISTANCE",
+                    "tripShortName": "IC 5678",
                 }
             ]
         },
@@ -63,11 +65,11 @@ MOCK_JOURNEY_RESPONSE = {
 
 
 MOCK_LOCATIONS_FRANKFURT = [
-    {"type": "station", "id": "8000105", "name": "Frankfurt(Main)Hbf"},
+    {"type": "STOP", "id": "platform", "parentId": "8000105", "name": "Frankfurt(Main)Hbf"},
 ]
 
 MOCK_LOCATIONS_MUNICH = [
-    {"type": "station", "id": "8000261", "name": "München Hbf"},
+    {"type": "STOP", "id": "8000261", "name": "München Hbf"},
 ]
 
 
@@ -112,6 +114,8 @@ class LookupStationIdsTestCase(TestCase):
         self.assertNotIn("990001", returned_ids)  # poi
         self.assertNotIn("990002", returned_ids)  # address
         self.assertEqual(len(results), 2)  # only the two stop/station entries
+        self.assertIn("8000105", returned_ids)
+        self.assertNotIn("platform", returned_ids)
 
     def test_lookup_respects_limit_param(self):
         with patch("transport.services.railway.requests.get") as mock_get:
@@ -119,10 +123,13 @@ class LookupStationIdsTestCase(TestCase):
                 raise_for_status=lambda: None,
                 json=lambda: MOCK_LOCATIONS_RESPONSE,
             )
-            self._lookup("Frankfurt", limit=3)
+            results = self._lookup("Frankfurt", limit=1)
 
             _, kwargs = mock_get.call_args
-            self.assertEqual(kwargs["params"]["results"], 3)
+            self.assertEqual(kwargs["params"], {"text": "Frankfurt", "type": "STOP"})
+            self.assertEqual(len(results), 1)
+            self.assertEqual(mock_get.call_args.args[0], "https://api.transitous.org/api/v1/geocode")
+            self.assertIn("User-Agent", kwargs["headers"])
 
     def test_lookup_handles_empty_response(self):
         with patch("transport.services.railway.requests.get") as mock_get:
@@ -154,9 +161,9 @@ class GetJourneysTestCase(TestCase):
         self.service = RailwayService()
 
     def _patch_lookup(self, mock_get):
-        """Configure mock_get to handle both /locations and /journeys calls.
+        """Configure mock_get to handle both /v1/geocode and /v6/plan calls.
 
-        The first /locations call (origin) returns Frankfurt, the second
+        The first /v1/geocode call (origin) returns Frankfurt, the second
         (destination) returns Munich, so params["from"] and params["to"] are
         distinct and realistic.
         """
@@ -165,7 +172,7 @@ class GetJourneysTestCase(TestCase):
         def side_effect(url, params=None, **kwargs):
             m = MagicMock()
             m.raise_for_status = lambda: None
-            if "/locations" in url:
+            if "/v1/geocode" in url:
                 location_call_count[0] += 1
                 if location_call_count[0] == 1:
                     m.json.return_value = MOCK_LOCATIONS_FRANKFURT
@@ -185,12 +192,12 @@ class GetJourneysTestCase(TestCase):
                 "Frankfurt", "München", departure_time=departure
             )
 
-        # Find the /journeys call and inspect its params
+        # Find the /v6/plan call and inspect its params
         journeys_call = next(
-            c for c in mock_get.call_args_list if "/journeys" in c.args[0]
+            c for c in mock_get.call_args_list if "/v6/plan" in c.args[0]
         )
-        self.assertIn("departure", journeys_call.kwargs["params"])
-        self.assertNotIn("arrival", journeys_call.kwargs["params"])
+        self.assertEqual(journeys_call.kwargs["params"]["time"], departure.isoformat())
+        self.assertEqual(journeys_call.kwargs["params"]["arriveBy"], "false")
         self.assertIsInstance(result, list)
 
     def test_get_journeys_with_arrival_time(self):
@@ -202,10 +209,10 @@ class GetJourneysTestCase(TestCase):
             )
 
         journeys_call = next(
-            c for c in mock_get.call_args_list if "/journeys" in c.args[0]
+            c for c in mock_get.call_args_list if "/v6/plan" in c.args[0]
         )
-        self.assertIn("arrival", journeys_call.kwargs["params"])
-        self.assertNotIn("departure", journeys_call.kwargs["params"])
+        self.assertEqual(journeys_call.kwargs["params"]["time"], arrival.isoformat())
+        self.assertEqual(journeys_call.kwargs["params"]["arriveBy"], "true")
 
     def test_get_journeys_defaults_to_now_when_no_time_given(self):
         fixed_now = datetime(2026, 3, 15, 12, 0, 0)
@@ -216,11 +223,11 @@ class GetJourneysTestCase(TestCase):
                 self.service.get_journeys("Frankfurt", "München")
 
         journeys_call = next(
-            c for c in mock_get.call_args_list if "/journeys" in c.args[0]
+            c for c in mock_get.call_args_list if "/v6/plan" in c.args[0]
         )
-        self.assertIn("departure", journeys_call.kwargs["params"])
+        self.assertEqual(journeys_call.kwargs["params"]["arriveBy"], "false")
         self.assertEqual(
-            journeys_call.kwargs["params"]["departure"],
+            journeys_call.kwargs["params"]["time"],
             fixed_now.isoformat(),
         )
 
@@ -230,11 +237,11 @@ class GetJourneysTestCase(TestCase):
             self.service.get_journeys("Frankfurt", "München")
 
         journeys_call = next(
-            c for c in mock_get.call_args_list if "/journeys" in c.args[0]
+            c for c in mock_get.call_args_list if "/v6/plan" in c.args[0]
         )
         params = journeys_call.kwargs["params"]
-        self.assertEqual(params["from"], "8000105")
-        self.assertEqual(params["to"], "8000261")
+        self.assertEqual(params["fromPlace"], "8000105")
+        self.assertEqual(params["toPlace"], "8000261")
 
     def test_get_journeys_constructs_correct_url(self):
         with patch("transport.services.railway.requests.get") as mock_get:
@@ -242,9 +249,15 @@ class GetJourneysTestCase(TestCase):
             self.service.get_journeys("Frankfurt", "München")
 
         journeys_call = next(
-            c for c in mock_get.call_args_list if "/journeys" in c.args[0]
+            c for c in mock_get.call_args_list if "/v6/plan" in c.args[0]
         )
-        self.assertEqual(journeys_call.args[0], "https://v6.db.transport.rest/journeys")
+        self.assertEqual(journeys_call.args[0], "https://api.transitous.org/api/v6/plan")
+        params = journeys_call.kwargs["params"]
+        self.assertEqual(params["transitModes"], "RAIL,TRAM,BUS")
+        self.assertNotIn("COACH", params["transitModes"])
+        self.assertNotIn("maxTransfers", params)
+        self.assertEqual(params["detailedLegs"], "false")
+        self.assertIn("User-Agent", journeys_call.kwargs["headers"])
 
     def test_get_journeys_respects_results_param(self):
         with patch("transport.services.railway.requests.get") as mock_get:
@@ -252,14 +265,20 @@ class GetJourneysTestCase(TestCase):
             self.service.get_journeys("Frankfurt", "München", results=3)
 
         journeys_call = next(
-            c for c in mock_get.call_args_list if "/journeys" in c.args[0]
+            c for c in mock_get.call_args_list if "/v6/plan" in c.args[0]
         )
-        self.assertEqual(journeys_call.kwargs["params"]["results"], 3)
+        self.assertEqual(journeys_call.kwargs["params"]["numItineraries"], 3)
+
+    def test_missing_stop_returns_no_journeys(self):
+        with patch("transport.services.railway.requests.get") as mock_get:
+            mock_get.return_value.json.return_value = []
+            self.assertEqual(self.service.get_journeys("Nowhere", "München"), [])
+        self.assertTrue(all("/v1/geocode" in c.args[0] for c in mock_get.call_args_list))
 
     def test_get_journeys_propagates_api_error(self):
         def side_effect(url, params=None, **kwargs):
             m = MagicMock()
-            if "/locations" in url:
+            if "/v1/geocode" in url:
                 m.raise_for_status = lambda: None
                 m.json.return_value = MOCK_LOCATIONS_RESPONSE
             else:
@@ -276,13 +295,13 @@ class GetJourneysTestCase(TestCase):
             result = self.service.get_journeys("Frankfurt", "München")
 
         self.assertEqual(len(result), 2)
-        self.assertEqual(result, MOCK_JOURNEY_RESPONSE["journeys"])
+        self.assertEqual(result, MOCK_JOURNEY_RESPONSE["itineraries"])
 
     def test_get_journeys_returns_empty_list_when_key_missing(self):
         def side_effect(url, params=None, **kwargs):
             m = MagicMock()
             m.raise_for_status = lambda: None
-            if "/locations" in url:
+            if "/v1/geocode" in url:
                 m.json.return_value = MOCK_LOCATIONS_RESPONSE
             else:
                 m.json.return_value = {}  # no "journeys" key
@@ -304,7 +323,7 @@ class GetAndSaveJourneysTestCase(TestCase):
         self.service = RailwayService()
 
     def test_get_and_save_delegates_to_get_journeys_and_mapper(self):
-        mock_api_data = MOCK_JOURNEY_RESPONSE["journeys"]
+        mock_api_data = MOCK_JOURNEY_RESPONSE["itineraries"]
 
         with (
             patch.object(
@@ -320,8 +339,8 @@ class GetAndSaveJourneysTestCase(TestCase):
         mock_cj.assert_called_once_with(mock_api_data)
 
     def test_get_and_save_returns_journey_objects(self):
-        origin = Station.objects.create(ibnr="8000105", name="Frankfurt(Main)Hbf")
-        destination = Station.objects.create(ibnr="8000261", name="München Hbf")
+        origin = Station.objects.create(stop_id="8000105", name="Frankfurt(Main)Hbf")
+        destination = Station.objects.create(stop_id="8000261", name="München Hbf")
         fake_journey = Journey.objects.create(
             origin=origin,
             destination=destination,
@@ -348,10 +367,10 @@ class GetAndSaveJourneysTestCase(TestCase):
 
 def _make_db_journey(origin_ibnr, dest_ibnr, arrival: datetime) -> Journey:
     origin, _ = Station.objects.get_or_create(
-        ibnr=origin_ibnr, defaults={"name": f"Station {origin_ibnr}"}
+        stop_id=origin_ibnr, defaults={"name": f"Station {origin_ibnr}"}
     )
     destination, _ = Station.objects.get_or_create(
-        ibnr=dest_ibnr, defaults={"name": f"Station {dest_ibnr}"}
+        stop_id=dest_ibnr, defaults={"name": f"Station {dest_ibnr}"}
     )
     return Journey.objects.create(
         origin=origin,
@@ -468,7 +487,7 @@ class GetOrFetchJourneysTestCase(TestCase):
             )
 
         self.assertEqual(len(result), 1)
-        self.assertEqual(result[0].origin.ibnr, "8000105")
+        self.assertEqual(result[0].origin.stop_id, "8000105")
 
     def test_orders_results_by_arrival_time_descending(self):
         for hour in [15, 18, 17, 16]:
@@ -622,10 +641,10 @@ class GetOrFetchJourneysTestCase(TestCase):
         """When mode='departure', journeys are filtered by departure_time within the window"""
         # Create journeys with departure times in and out of window
         origin, _ = Station.objects.get_or_create(
-            ibnr="8000105", defaults={"name": "Station 8000105"}
+            stop_id="8000105", defaults={"name": "Station 8000105"}
         )
         destination, _ = Station.objects.get_or_create(
-            ibnr="8000261", defaults={"name": "Station 8000261"}
+            stop_id="8000261", defaults={"name": "Station 8000261"}
         )
 
         # Inside window: departure at 16:00
@@ -660,10 +679,10 @@ class GetOrFetchJourneysTestCase(TestCase):
     def test_mode_arrival_filters_by_arrival_time(self):
         """When mode='arrival' (default), journeys are filtered by arrival_time"""
         origin, _ = Station.objects.get_or_create(
-            ibnr="8000105", defaults={"name": "Station 8000105"}
+            stop_id="8000105", defaults={"name": "Station 8000105"}
         )
         destination, _ = Station.objects.get_or_create(
-            ibnr="8000261", defaults={"name": "Station 8000261"}
+            stop_id="8000261", defaults={"name": "Station 8000261"}
         )
 
         # Inside window: arrival at 17:00

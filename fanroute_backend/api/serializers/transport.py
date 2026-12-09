@@ -3,6 +3,8 @@ from transport.models import Station, Leg, Journey, Trip
 
 
 class StationSerializer(serializers.ModelSerializer):
+    ibnr = serializers.CharField(source="stop_id", read_only=True)
+
     class Meta:
         model = Station
         fields = ["id", "name", "ibnr"]

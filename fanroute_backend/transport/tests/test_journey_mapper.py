@@ -8,7 +8,7 @@ from transport.services.mapper import JourneyMapper
 
 
 # ---------------------------------------------------------------------------
-# Realistic fixture data based on Deutsche Bahn API response structure
+# Realistic fixture data based on Transitous API response structure
 # ---------------------------------------------------------------------------
 
 
@@ -24,18 +24,16 @@ def make_leg(
     walking=False,
 ):
     leg = {
-        "origin": {"id": origin_id, "name": origin_name, "type": "station"},
-        "destination": {
-            "id": destination_id,
+        "from": {"stopId": origin_id, "name": origin_name},
+        "to": {
+            "stopId": destination_id,
             "name": destination_name,
-            "type": "station",
         },
-        "departure": departure,
-        "arrival": arrival,
-        "line": {"productName": product_name, "fahrtNr": fahrt_nr},
+        "startTime": departure,
+        "endTime": arrival,
+        "tripShortName": f"{product_name} {fahrt_nr}",
+        "mode": "WALK" if walking else "HIGHSPEED_RAIL",
     }
-    if walking:
-        leg["walking"] = True
     return leg
 
 
@@ -135,18 +133,18 @@ class GetOrCreateStationTestCase(TestCase):
         self.mapper = JourneyMapper()
 
     def test_get_or_create_station_creates_new(self):
-        data = {"id": "8000105", "name": "Frankfurt(Main)Hbf"}
+        data = {"stopId": "8000105", "name": "Frankfurt(Main)Hbf"}
         station = self.mapper._get_or_create_station(data)
 
         self.assertEqual(Station.objects.count(), 1)
-        self.assertEqual(station.ibnr, "8000105")
+        self.assertEqual(station.stop_id, "8000105")
         self.assertEqual(station.name, "Frankfurt(Main)Hbf")
 
-    def test_get_or_create_station_returns_existing_by_ibnr(self):
-        Station.objects.create(ibnr="8000105", name="Frankfurt(Main)Hbf")
+    def test_get_or_create_station_returns_existing_by_stop_id(self):
+        Station.objects.create(stop_id="8000105", name="Frankfurt(Main)Hbf")
 
-        # Same IBNR but different name — should return existing, not create new
-        data = {"id": "8000105", "name": "Frankfurt Altered Name"}
+        # Same stop id but different name — should return existing, not create new
+        data = {"stopId": "8000105", "name": "Frankfurt Altered Name"}
         station = self.mapper._get_or_create_station(data)
 
         self.assertEqual(Station.objects.count(), 1)
@@ -156,7 +154,7 @@ class GetOrCreateStationTestCase(TestCase):
         station = self.mapper._get_or_create_station({})
 
         self.assertIsNotNone(station)
-        self.assertEqual(station.ibnr, "")
+        self.assertEqual(station.stop_id, "")
         self.assertEqual(station.name, "Unknown")
 
 
@@ -168,8 +166,8 @@ class GetOrCreateStationTestCase(TestCase):
 class CreateLegsTestCase(TestCase):
     def setUp(self):
         self.mapper = JourneyMapper()
-        origin = Station.objects.create(ibnr="8000105", name="Frankfurt(Main)Hbf")
-        destination = Station.objects.create(ibnr="8000261", name="München Hbf")
+        origin = Station.objects.create(stop_id="8000105", name="Frankfurt(Main)Hbf")
+        destination = Station.objects.create(stop_id="8000261", name="München Hbf")
         self.journey = Journey.objects.create(
             origin=origin,
             destination=destination,
@@ -210,12 +208,28 @@ class CreateLegsTestCase(TestCase):
 
     def test_create_legs_handles_missing_line_data(self):
         leg_data = make_leg()
-        del leg_data["line"]
+        del leg_data["tripShortName"]
         self.mapper._create_legs(self.journey, [leg_data])
 
         leg = Leg.objects.first()
         self.assertEqual(leg.train_type, "")
         self.assertEqual(leg.train_number, "")
+
+    def test_unsplittable_trip_short_name_keeps_leg(self):
+        leg_data = make_leg()
+        leg_data["tripShortName"] = "S1"
+        self.mapper._create_legs(self.journey, [leg_data])
+        leg = Leg.objects.get()
+        self.assertEqual((leg.train_type, leg.train_number), ("", "S1"))
+
+    def test_platforms_share_parent_stop(self):
+        leg_data = make_leg()
+        leg_data["from"] = {"stopId": "platform-1", "parentId": "parent", "name": "Station"}
+        leg_data["to"] = {"stopId": "platform-2", "parentId": "parent", "name": "Station"}
+        self.mapper._create_legs(self.journey, [leg_data])
+        leg = Leg.objects.get()
+        self.assertEqual(leg.origin_id, leg.destination_id)
+        self.assertEqual(leg.origin.stop_id, "parent")
 
 
 # ---------------------------------------------------------------------------
@@ -259,6 +273,20 @@ class CreateJourneyTestCase(TestCase):
         journey = self.mapper._create_journey(TWO_LEG_JOURNEY)
 
         self.assertEqual(journey.legs.count(), 2)
+
+    def test_walking_at_both_ends_does_not_define_journey(self):
+        walk = {"mode": "WALK"}
+        journey = self.mapper._create_journey(make_journey(walk, make_leg(), walk))
+        leg = journey.legs.get()
+        self.assertEqual(journey.origin, leg.origin)
+        self.assertEqual(journey.destination, leg.destination)
+        self.assertEqual(journey.departure_time, leg.departure_time)
+        self.assertEqual(journey.arrival_time, leg.arrival_time)
+        self.assertEqual(leg.sequence, 1)
+
+    def test_only_walk_does_not_create_journey(self):
+        self.assertIsNone(self.mapper._create_journey(make_journey({"mode": "WALK"})))
+        self.assertEqual(Journey.objects.count(), 0)
 
 
 # ---------------------------------------------------------------------------

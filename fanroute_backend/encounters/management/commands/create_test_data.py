@@ -103,25 +103,25 @@ class Command(BaseCommand):
 
             # Create stations
             dortmund_hbf, created = Station.objects.get_or_create(
-                ibnr="8000080", defaults={"name": "Dortmund Hbf"}
+                stop_id="8000080", defaults={"name": "Dortmund Hbf"}
             )
             if created:
                 self.stdout.write(f"  Created station: {dortmund_hbf.name}")
 
             stuttgart_hbf, created = Station.objects.get_or_create(
-                ibnr="8000096", defaults={"name": "Stuttgart Hbf"}
+                stop_id="8000096", defaults={"name": "Stuttgart Hbf"}
             )
             if created:
                 self.stdout.write(f"  Created station: {stuttgart_hbf.name}")
 
             frankfurt_hbf, created = Station.objects.get_or_create(
-                ibnr="8000105", defaults={"name": "Frankfurt Hbf"}
+                stop_id="8000105", defaults={"name": "Frankfurt Hbf"}
             )
             if created:
                 self.stdout.write(f"  Created station: {frankfurt_hbf.name}")
 
             muenchen_hbf, created = Station.objects.get_or_create(
-                ibnr="8000261", defaults={"name": "München Hbf"}
+                stop_id="8000261", defaults={"name": "München Hbf"}
             )
             if created:
                 self.stdout.write(f"  Created station: {muenchen_hbf.name}")

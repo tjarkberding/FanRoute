@@ -1,14 +1,17 @@
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Optional
 import requests
 
 from transport.models import Journey
 from transport.services.mapper import JourneyMapper
 
+TRANSIT_MODES = "RAIL,TRAM,BUS"
+USER_AGENT = "FanRoute (https://github.com/tjarkberding/FanRoute)"
+
 
 class RailwayService:
     def __init__(self):
-        self.BASE_URL = "https://v6.db.transport.rest"
+        self.BASE_URL = "https://api.transitous.org/api"
         self.mapper = JourneyMapper()
 
     def get_or_fetch_journeys(
@@ -83,24 +86,25 @@ class RailwayService:
         results: int = 5,
     ) -> list[dict]:
 
-        start_IBNR = self.__lookup_station_ids(start, limit=1)
-        destination_IBNR = self.__lookup_station_ids(destination, limit=1)
+        start_stops = self.__lookup_station_ids(start, limit=1)
+        destination_stops = self.__lookup_station_ids(destination, limit=1)
+        if not start_stops or not destination_stops:
+            return []
+
         params = {
-            "from": start_IBNR[0]["id"],
-            "to": destination_IBNR[0]["id"],
-            "results": results,
+            "fromPlace": start_stops[0]["id"],
+            "toPlace": destination_stops[0]["id"],
+            "time": (arrival_time or departure_time or datetime.now()).isoformat(),
+            "arriveBy": "true" if arrival_time else "false",
+            "numItineraries": results,
+            "detailedLegs": "false",
+            "transitModes": TRANSIT_MODES,
         }
-
-        if arrival_time:
-            params["arrival"] = arrival_time.isoformat()
-        elif departure_time:
-            params["departure"] = departure_time.isoformat()
-        else:
-            params["departure"] = datetime.now().isoformat()
-
-        response = requests.get(f"{self.BASE_URL}/journeys", params=params)
+        response = requests.get(
+            f"{self.BASE_URL}/v6/plan", params=params, headers={"User-Agent": USER_AGENT}
+        )
         response.raise_for_status()
-        return response.json().get("journeys", [])
+        return response.json().get("itineraries", [])
 
     def get_and_save_journeys(
         self,
@@ -117,12 +121,14 @@ class RailwayService:
 
     def __lookup_station_ids(
         self, name: str, limit: int = 5
-    ) -> list[dict]:  # ToDo: write tests with mocks for this function
-        params = {"query": name, "poi": "false", "addresses": "false", "results": limit}
-        r = requests.get(f"{self.BASE_URL}/locations", params=params)
+    ) -> list[dict]:
+        params = {"text": name, "type": "STOP"}
+        r = requests.get(
+            f"{self.BASE_URL}/v1/geocode", params=params, headers={"User-Agent": USER_AGENT}
+        )
         r.raise_for_status()
         return [
-            {"name": item["name"], "id": item["id"]}
+            {"name": item["name"], "id": item.get("parentId") or item["id"]}
             for item in r.json()
-            if item.get("type") in ("stop", "station")
-        ]
+            if item.get("type") == "STOP"
+        ][:limit]

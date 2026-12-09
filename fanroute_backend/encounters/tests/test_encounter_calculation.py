@@ -20,7 +20,7 @@ class EncounterCalculationTests(TestCase):
     def setUp(self):
         self.start = datetime(2025, 3, 15, 10, tzinfo=timezone.utc)
         self.stations = [
-            Station.objects.create(name=letter, ibnr=str(index))
+            Station.objects.create(name=letter, stop_id=str(index))
             for index, letter in enumerate("ABCDEFGX")
         ]
         home = Team.objects.create(name="Home", hometown="Home")
@@ -96,7 +96,7 @@ class EncounterCalculationTests(TestCase):
             for result in results
         }
         self.assertEqual(set(by_stretch), {"ABCD", "BCD", "BCDE"})
-        self.assertEqual(by_stretch["BCD"]["coverage"], {"included": 2, "total": 3})
+        self.assertEqual(by_stretch["BCD"]["coverage"], {"included": 2, "total": 4})
         self.assertEqual(by_stretch["BCD"]["journey_ids"], [user.pk, additional_user.pk])
         self.assertEqual(by_stretch["ABCD"]["journey_ids"], [user.pk])
         self.assertEqual(
@@ -104,7 +104,7 @@ class EncounterCalculationTests(TestCase):
                 (entry["journey"].pk, entry["includes_stretch"])
                 for entry in by_stretch["ABCD"]["fan_options"]
             ],
-            [(first.pk, True), (second.pk, False), (unrelated.pk, False)],
+            [(first.pk, True), (duplicate_first.pk, False), (second.pk, False), (unrelated.pk, False)],
         )
         self.assertTrue(
             all(
@@ -114,6 +114,14 @@ class EncounterCalculationTests(TestCase):
             )
         )
         self.assertEqual("".join(leg.train_number for leg in results[0]["legs"]), "BCD")
+
+    def test_different_train_type_is_not_a_shared_stretch(self):
+        user = self.journey("A", train_type="ICE")
+        fan = self.journey("A", train_type="IC")
+        self.user.journeys.add(user)
+        self.fans.journeys.add(fan)
+        self.assertEqual(find_encounter_stretches(user, fan), [])
+        self.assertEqual(find_encounters_for_trip(self.user.pk), [])
 
     def test_repeated_legs_find_all_maximal_stretches(self):
         user = self.journey("AAA")

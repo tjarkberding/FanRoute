@@ -12,6 +12,7 @@ def _leg_key(leg: Leg) -> tuple:
         leg.destination_id,
         leg.departure_time,
         leg.arrival_time,
+        leg.train_type,
         leg.train_number,
     )
 

@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 
 class Station(models.Model):
     name = models.CharField(max_length=200)
-    ibnr = models.CharField(max_length=20, unique=True)  # DB-intern ID
+    stop_id = models.CharField(max_length=255, unique=True)
 
     def __str__(self) -> str:
         return self.name
@@ -51,6 +51,7 @@ class Leg(models.Model):
             and self.destination_id == other.destination_id
             and self.departure_time == other.departure_time
             and self.arrival_time == other.arrival_time
+            and self.train_type == other.train_type
             and self.train_number == other.train_number
         )
 

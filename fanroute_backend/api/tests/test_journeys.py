@@ -64,8 +64,8 @@ class JourneySearchViewTestCase(TestCase):
     def test_search_valid_params_returns_journeys(self, mock_get_journeys):
         """Successful search returns journey list"""
         # Create mock journey data
-        origin = Station.objects.create(name="Berlin Hbf", ibnr="8000001")
-        destination = Station.objects.create(name="München Hbf", ibnr="8000261")
+        origin = Station.objects.create(name="Berlin Hbf", stop_id="8000001")
+        destination = Station.objects.create(name="München Hbf", stop_id="8000261")
         journey = Journey.objects.create(
             origin=origin,
             destination=destination,
