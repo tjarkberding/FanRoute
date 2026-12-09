@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 from datetime import datetime
-import re
 from typing import Optional
 from zoneinfo import ZoneInfo
 import requests
@@ -9,14 +8,13 @@ from transport.models import Journey, JourneySearch
 from transport.services.journey_cache import JourneyCache
 from transport.services.mapper import JourneyMapper
 from transport.services.station_identity import station_key
+from transport.services.station_lookup import best_match, city_query, with_umlauts
 
 TRANSIT_MODES = "RAIL,TRAM,BUS"
 USER_AGENT = "FanRoute (https://github.com/tjarkberding/FanRoute)"
 BERLIN_TIME = ZoneInfo("Europe/Berlin")
 # Geocoding is restricted to rail so that bus stops cannot outrank a main station.
 MAIN_STATION_MODES = "HIGHSPEED_RAIL,LONG_DISTANCE,REGIONAL_RAIL"
-# City names the geocoder does not resolve to the intended German city by itself.
-CITY_ALIASES = {"munich": "München", "frankfurt": "Frankfurt am Main"}
 
 
 @dataclass(frozen=True)
@@ -46,24 +44,8 @@ class Endpoints:
         }
 
 
-def _city_query(name: str) -> str:
-    city = re.sub(r"\s+(hbf|hauptbahnhof)$", "", name.strip(), flags=re.IGNORECASE)
-    return CITY_ALIASES.get(city.casefold(), city)
-
-
 def _berlin_time(value: datetime) -> datetime:
     return value.replace(tzinfo=BERLIN_TIME) if value.utcoffset() is None else value
-
-
-def _default_area(match: dict) -> str:
-    return next((area["name"] for area in match.get("areas", []) if area.get("default")), "")
-
-
-def _is_in_german_city(match: dict, city: str) -> bool:
-    area = _default_area(match).casefold()
-    city = city.casefold()
-    # The prefix covers official names such as "Freiburg im Breisgau".
-    return match.get("country") == "DE" and (area == city or area.startswith(f"{city} "))
 
 
 class RailwayService:
@@ -183,8 +165,17 @@ class RailwayService:
         )
 
     def find_main_station(self, city: str) -> Optional[MainStation]:
-        """Resolve a city name to that German city's most important rail station."""
-        query = _city_query(city)
+        """Resolve a city name to that German city's most important rail station.
+
+        The name of a particular German station is accepted as well.
+        """
+        query = city_query(city)
+        best = self._geocode(query)
+        if not best and (restored := with_umlauts(query)) != query:
+            best = self._geocode(restored)
+        return MainStation(geocode_id=best["id"], name=best["name"]) if best else None
+
+    def _geocode(self, query: str) -> Optional[dict]:
         params = {
             "text": query,
             "type": "STOP",
@@ -192,12 +183,7 @@ class RailwayService:
             "language": "de",
             "numResults": 10,
         }
-        matches = self._get("/v1/geocode", params)
-        candidates = [m for m in matches if _is_in_german_city(m, query)]
-        if not candidates:
-            return None
-        best = max(candidates, key=lambda m: m.get("importance", 0))
-        return MainStation(geocode_id=best["id"], name=best["name"])
+        return best_match(self._get("/v1/geocode", params), query)
 
     def _find_endpoints(self, origin: str, destination: str) -> Optional[Endpoints]:
         """Resolve both cities of a search, or None if either has no station."""

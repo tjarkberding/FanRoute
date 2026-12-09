@@ -26,6 +26,11 @@ class RailwayServiceIntegrationTestCase(TestCase):
             ("Frankfurt", "de:06412:10"),
             ("Frankfurt am Main", "de:06412:10"),
             ("Dortmund", "de:05913:131"),
+            ("Cologne", "de:05315:11201"),
+            ("Koeln", "de:05315:11201"),
+            ("Muenchen", "de:09162:100"),
+            ("Nuremberg", "de:09564:510"),
+            ("Berlin Ostbahnhof", "de:11000:900120005"),
         ):
             with self.subTest(city=city):
                 station = self.service.find_main_station(city)
