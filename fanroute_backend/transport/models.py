@@ -19,6 +19,10 @@ class Journey(models.Model):
     )
     departure_time = models.DateTimeField()
     arrival_time = models.DateTimeField()
+    # Station keys the Journey was searched for. They can differ from origin and
+    # destination, e.g. when a train leaves from a separate low-level station.
+    search_origin_id = models.CharField(max_length=255, blank=True, default="")
+    search_destination_id = models.CharField(max_length=255, blank=True, default="")
 
     def __str__(self) -> str:
         return f"{self.origin} ({self.departure_time.strftime('%d.%m %H:%M')}) → {self.destination} ({self.arrival_time.strftime('%d.%m %H:%M')})"
@@ -54,6 +58,36 @@ class Leg(models.Model):
             and self.train_type == other.train_type
             and self.train_number == other.train_number
         )
+
+
+class JourneySearch(models.Model):
+    """A journey search the API has answered, so that repeating it uses the cache.
+
+    A time window often holds fewer Journeys than were asked for, so counting the
+    cached Journeys alone cannot tell whether the API was already asked.
+    """
+
+    search_origin_id = models.CharField(max_length=255)
+    search_destination_id = models.CharField(max_length=255)
+    mode = models.CharField(max_length=10)
+    earliest_time = models.DateTimeField()
+    latest_time = models.DateTimeField()
+    max_results = models.PositiveIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=[
+                    "search_origin_id",
+                    "search_destination_id",
+                    "mode",
+                    "earliest_time",
+                    "latest_time",
+                    "max_results",
+                ],
+                name="unique_journey_search",
+            )
+        ]
 
 
 class Trip(models.Model):

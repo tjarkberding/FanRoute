@@ -20,4 +20,37 @@ class Migration(migrations.Migration):
             name="stop_id",
             field=models.CharField(max_length=255, unique=True),
         ),
+        migrations.AddField(
+            model_name="journey",
+            name="search_origin_id",
+            field=models.CharField(blank=True, default="", max_length=255),
+        ),
+        migrations.AddField(
+            model_name="journey",
+            name="search_destination_id",
+            field=models.CharField(blank=True, default="", max_length=255),
+        ),
+        migrations.CreateModel(
+            name="JourneySearch",
+            fields=[
+                ("id", models.BigAutoField(
+                    auto_created=True, primary_key=True, serialize=False, verbose_name="ID",
+                )),
+                ("search_origin_id", models.CharField(max_length=255)),
+                ("search_destination_id", models.CharField(max_length=255)),
+                ("mode", models.CharField(max_length=10)),
+                ("earliest_time", models.DateTimeField()),
+                ("latest_time", models.DateTimeField()),
+                ("max_results", models.PositiveIntegerField()),
+            ],
+            options={
+                "constraints": [models.UniqueConstraint(
+                    fields=(
+                        "search_origin_id", "search_destination_id", "mode",
+                        "earliest_time", "latest_time", "max_results",
+                    ),
+                    name="unique_journey_search",
+                )],
+            },
+        ),
     ]

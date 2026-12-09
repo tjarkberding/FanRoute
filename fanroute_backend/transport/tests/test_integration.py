@@ -1,7 +1,9 @@
 import os
 from datetime import timedelta
 from unittest import skipUnless
+from unittest.mock import patch
 
+import requests
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -16,13 +18,38 @@ class RailwayServiceIntegrationTestCase(TestCase):
         self.service = RailwayService()
         self.departure = timezone.now() + timedelta(days=1)
 
-    def test_real_api_station_lookup(self):
-        for city in ("Berlin", "München", "Frankfurt", "Dortmund"):
+    def test_real_api_cities_resolve_to_their_main_station(self):
+        for city, station_id in (
+            ("Berlin", "de:11000:900003200"),
+            ("München", "de:09162:100"),
+            ("Munich", "de:09162:100"),
+            ("Frankfurt", "de:06412:10"),
+            ("Frankfurt am Main", "de:06412:10"),
+            ("Dortmund", "de:05913:131"),
+        ):
             with self.subTest(city=city):
-                stops = self.service._RailwayService__lookup_station_ids(city, limit=1)
-                self.assertEqual(len(stops), 1)
-                self.assertIsInstance(stops[0]["id"], str)
-                self.assertTrue(stops[0]["name"])
+                station = self.service.find_main_station(city)
+                self.assertIsNotNone(station)
+                self.assertEqual(station.key, station_id, station.name)
+
+    def test_real_api_repeated_search_is_answered_from_the_cache(self):
+        query = {
+            "origin": "Frankfurt am Main",
+            "destination": "München",
+            "datetime": self.departure.isoformat(),
+            "mode": "departure",
+            "window_hours": 12,
+        }
+        client = APIClient()
+        with patch("transport.services.railway.requests.get", wraps=requests.get) as spy:
+            first = client.get("/api/journeys/search/", query)
+            second = client.get("/api/journeys/search/", query)
+
+        self.assertEqual(first.status_code, 200)
+        self.assertTrue(first.data["journeys"])
+        self.assertEqual(second.data, first.data)
+        plan_calls = [c for c in spy.call_args_list if c.args[0].endswith("/v6/plan")]
+        self.assertEqual(len(plan_calls), 1)
 
     def test_real_api_journey_search(self):
         journeys = self.service.get_journeys(
