@@ -104,7 +104,10 @@ class EncounterCalculationTests(TestCase):
                 (entry["journey"].pk, entry["includes_stretch"])
                 for entry in by_stretch["ABCD"]["fan_options"]
             ],
-            [(first.pk, True), (duplicate_first.pk, False), (second.pk, False), (unrelated.pk, False)],
+            [
+                (first.pk, True), (duplicate_first.pk, False),
+                (second.pk, False), (unrelated.pk, False),
+            ],
         )
         self.assertTrue(
             all(

@@ -21,7 +21,9 @@ class Journey(models.Model):
     arrival_time = models.DateTimeField()
 
     def __str__(self) -> str:
-        return f"{self.origin} ({self.departure_time.strftime('%d.%m %H:%M')}) → {self.destination} ({self.arrival_time.strftime('%d.%m %H:%M')})"
+        departure = self.departure_time.strftime('%d.%m %H:%M')
+        arrival = self.arrival_time.strftime('%d.%m %H:%M')
+        return f"{self.origin} ({departure}) → {self.destination} ({arrival})"
 
 
 class Leg(models.Model):
@@ -42,18 +44,25 @@ class Leg(models.Model):
         ordering = ["journey", "sequence"]
 
     def __str__(self):
-        return f"{self.origin} ({self.departure_time.strftime('%d.%m %H:%M')}) → {self.destination} ({self.arrival_time.strftime('%d.%m %H:%M')})"
+        departure = self.departure_time.strftime('%d.%m %H:%M')
+        arrival = self.arrival_time.strftime('%d.%m %H:%M')
+        return f"{self.origin} ({departure}) → {self.destination} ({arrival})"
+
+    @property
+    def identity(self) -> tuple:
+        """What makes two saved rows the same Leg."""
+        return (
+            self.origin_id,
+            self.destination_id,
+            self.departure_time,
+            self.arrival_time,
+            self.train_type,
+            self.train_number,
+        )
 
     def matches(self, other: "Leg") -> bool:
         """Check if this leg represents the same Leg as another Leg."""
-        return (
-            self.origin_id == other.origin_id
-            and self.destination_id == other.destination_id
-            and self.departure_time == other.departure_time
-            and self.arrival_time == other.arrival_time
-            and self.train_type == other.train_type
-            and self.train_number == other.train_number
-        )
+        return self.identity == other.identity
 
 
 class JourneySearch(models.Model):
