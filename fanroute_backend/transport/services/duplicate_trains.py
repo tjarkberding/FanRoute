@@ -7,6 +7,7 @@ from one answer, and never merges Stations.
 """
 from datetime import datetime
 from math import cos, hypot, radians
+from typing import Optional
 
 from transport.services.station_identity import has_german_station_id
 
@@ -16,54 +17,74 @@ MAX_DISTANCE_METRES = 150
 
 
 def without_duplicate_trains(itineraries: list[dict]) -> list[dict]:
-    """Drop itineraries that repeat another one with fewer German station numbers."""
+    """Drop itineraries that repeat another one's trains with fewer German station ids."""
     return [
         itinerary for itinerary in itineraries
         if not any(_is_better_listing(other, itinerary) for other in itineraries)
     ]
 
 
-def _transit_legs(itinerary: dict) -> list[dict]:
-    return [leg for leg in itinerary.get("legs", []) if leg.get("mode") != "WALK"]
+def _rides(itinerary: dict) -> list[dict]:
+    """The itinerary's trains: consecutive Legs with one train number are one ride."""
+    rides = []
+    for leg in itinerary.get("legs", []):
+        if leg.get("mode") == "WALK":
+            continue
+        train_type, _, number = (leg.get("tripShortName") or "").rpartition(" ")
+        stops = [leg["from"], leg["to"]]
+        ride = {
+            "mode": leg.get("mode"),
+            "type": train_type,
+            "number": number,
+            "from": leg["from"],
+            "to": leg["to"],
+            "start": leg.get("scheduledStartTime") or leg.get("startTime"),
+            "end": leg.get("scheduledEndTime") or leg.get("endTime"),
+            "stops": stops,
+        }
+        previous = rides[-1] if rides else None
+        if previous and number and (previous["mode"], previous["number"]) == (ride["mode"], number):
+            previous.update(to=ride["to"], end=ride["end"], stops=previous["stops"] + stops)
+            previous["type"] = previous["type"] or train_type
+        else:
+            rides.append(ride)
+    return rides
 
 
-def _german_stops(legs: list[dict]) -> int:
-    return sum(
-        has_german_station_id(leg[end].get("stopId", ""), leg[end].get("parentId"))
-        for leg in legs
-        for end in ("from", "to")
+def _german_share(rides: list[dict]) -> float:
+    """How many of the stops carry a German station number."""
+    stops = [stop for ride in rides for stop in ride["stops"]]
+    german = sum(
+        has_german_station_id(stop.get("stopId", ""), stop.get("parentId")) for stop in stops
     )
+    return german / len(stops) if stops else 0
 
 
 def _is_better_listing(better: dict, worse: dict) -> bool:
-    first, second = _transit_legs(better), _transit_legs(worse)
+    first, second = _rides(better), _rides(worse)
     return (
         len(first) == len(second)
         and all(map(_same_train, first, second))
-        and _german_stops(first) > _german_stops(second)
+        and _german_share(first) > _german_share(second)
     )
 
 
 def _same_train(first: dict, second: dict) -> bool:
-    first_type, _, first_number = (first.get("tripShortName") or "").rpartition(" ")
-    second_type, _, second_number = (second.get("tripShortName") or "").rpartition(" ")
     return (
-        first.get("mode") == second.get("mode")
-        and first_number != ""
-        and first_number == second_number
-        and (first_type == second_type or not first_type or not second_type)
-        and all(_same_time(first, second, key) for key in ("StartTime", "EndTime"))
-        and all(_same_place(first[end], second[end]) for end in ("from", "to"))
+        first["mode"] == second["mode"]
+        and first["number"] != ""
+        and first["number"] == second["number"]
+        and (first["type"] == second["type"] or not first["type"] or not second["type"])
+        and all(_same_time(first[key], second[key]) for key in ("start", "end"))
+        and all(_same_place(first[key], second[key]) for key in ("from", "to"))
     )
 
 
-def _same_time(first: dict, second: dict, key: str) -> bool:
-    times = [leg.get(f"scheduled{key}") or leg.get(key[0].lower() + key[1:])
-             for leg in (first, second)]
-    if not all(times):
+def _same_time(first: Optional[str], second: Optional[str]) -> bool:
+    if not (first and second):
         return False
-    first_time, second_time = map(datetime.fromisoformat, times)
-    return abs((first_time - second_time).total_seconds()) <= MAX_TIME_DIFFERENCE_SECONDS
+    difference = datetime.fromisoformat(first) - datetime.fromisoformat(second)
+    return abs(difference.total_seconds()) <= MAX_TIME_DIFFERENCE_SECONDS
 
 
 def _same_place(first: dict, second: dict) -> bool:

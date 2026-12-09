@@ -66,3 +66,18 @@ class DuplicateTrainTestCase(TestCase):
         german = itinerary(DE_DUESSELDORF, DE_FRANKFURT, "")
         dutch = itinerary(NL_DUESSELDORF, NL_FRANKFURT, "", start="07:47")
         self.assertEqual(len(JourneyMapper().create_journeys([german, dutch])), 2)
+
+    def test_a_change_between_two_listings_of_one_train_is_not_another_journey(self):
+        nl_cologne = stop("nl-OpenOV_2993267", "Köln Hbf", 50.943558, 6.958315)
+        de_cologne = stop("de-DELFI_de:05315:11201", "Köln Hbf", 50.94303, 6.958729)
+        # The Dutch listing up to Köln, then the German listing of the same train.
+        spliced = {"legs": [
+            *itinerary(NL_DUESSELDORF, nl_cologne, "121", "07:47", "08:11")["legs"],
+            {"mode": "WALK"},
+            *itinerary(de_cologne, DE_FRANKFURT, "ICE 121", "08:14", "09:27")["legs"],
+        ]}
+
+        journeys = JourneyMapper().create_journeys([GERMAN, spliced])
+
+        self.assertEqual([j.legs.count() for j in journeys], [1])
+        self.assertFalse(Station.objects.filter(stop_id__startswith="nl-").exists())
