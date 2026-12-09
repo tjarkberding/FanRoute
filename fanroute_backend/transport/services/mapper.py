@@ -1,12 +1,13 @@
 from datetime import datetime
 from transport.models import Station, Journey, Leg
+from transport.services.duplicate_trains import without_duplicate_trains
 from transport.services.station_identity import station_key
 
 class JourneyMapper:
     
     def create_journeys(self, api_journeys: list[dict]) -> list[Journey]:
         journeys = {}
-        for data in api_journeys:
+        for data in without_duplicate_trains(api_journeys):
             if journey := self._get_or_create_journey(data):
                 journeys[journey.pk] = journey
         return list(journeys.values())

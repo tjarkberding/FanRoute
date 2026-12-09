@@ -11,3 +11,7 @@ def station_key(stop_id: str, parent_id: Optional[str] = None) -> str:
     raw = parent_id or stop_id
     match = GERMAN_STATION_ID.search(raw)
     return match.group(0) if match else raw
+
+
+def has_german_station_id(stop_id: str, parent_id: Optional[str] = None) -> bool:
+    return bool(GERMAN_STATION_ID.search(parent_id or stop_id))
