@@ -17,7 +17,7 @@ This file contains concise, actionable guidance for AI coding agents working in 
 - **App structure**: business logic lives in `<app>/services/`, tests in `<app>/tests/`.
 
 ### `transport` app
-- **Models**: `Station`, `Journey`, `Leg` (`Leg.matches(other)` compares train segments), `Trip` (`trip_type` AWAY or USER; AWAY requires a `match`).
+- **Models**: `Station`, `Journey`, `Leg` (`Leg.matches(other)` compares Legs), `Trip` (`trip_type` AWAY or USER; AWAY requires a `match`).
 - **Services**:
   - `railway.py` → `RailwayService`: fetches from `https://v6.db.transport.rest`. Methods: `get_journeys`, `get_and_save_journeys`, `get_or_fetch_journeys` (DB first, `mode` arrival/departure, `force_refresh`).
   - `mapper.py` → `JourneyMapper`: maps API JSON to ORM objects.
@@ -52,7 +52,8 @@ This file contains concise, actionable guidance for AI coding agents working in 
   - Single app: `python manage.py test transport`
   - Single file: `python manage.py test transport.tests.test_railway_service`
 - Frontend (in `frontend/`): `npm ci`, `npm run dev`, `npm run lint`, `npm run build`.
-- `frontend/e2e-smoke.mjs` is a Playwright smoke test; it needs both servers running and test data.
+- `frontend/e2e-smoke.mjs` is a Playwright smoke test: `npm run smoke` (in `frontend/`) starts Vite and runs it. It needs the Django server running with `create_test_data` loaded, or `SMOKE_MOCKS=1` for mocked API responses.
+- CI (`.github/workflows/ci.yml`) runs backend tests, `makemigrations --check`, frontend lint and build, both smoke modes, and `scripts/check_glossary.py`.
 
 4) Project-specific conventions & patterns
 - **Service layer**: external-integration and business logic lives in `<app>/services/` as plain Python classes or functions; keep it out of views.

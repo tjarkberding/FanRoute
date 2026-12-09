@@ -90,6 +90,7 @@ Other scripts:
 ```bash
 npm run build     # type-check and build
 npm run lint      # oxlint
+npm run smoke     # Playwright smoke test (starts Vite; needs backend with sample data, or SMOKE_MOCKS=1)
 npm run preview   # preview production build
 ```
 
