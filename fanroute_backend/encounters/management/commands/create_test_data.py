@@ -38,7 +38,7 @@ class Command(BaseCommand):
 
         # Delete in reverse dependency order
         test_external_ids = [99901, 99902]
-        test_ibnrs = ["8000080", "8000096", "8000105", "8000261"]
+        test_stop_ids = ["8000080", "8000096", "8000105", "8000261"]
         test_team_names = ["Bayern Munich", "Dortmund", "Stuttgart"]
 
         # Get test matches
@@ -63,8 +63,8 @@ class Command(BaseCommand):
         team_count = Team.objects.filter(name__in=test_team_names).count()
         Team.objects.filter(name__in=test_team_names).delete()
 
-        station_count = Station.objects.filter(ibnr__in=test_ibnrs).count()
-        Station.objects.filter(ibnr__in=test_ibnrs).delete()
+        station_count = Station.objects.filter(stop_id__in=test_stop_ids).count()
+        Station.objects.filter(stop_id__in=test_stop_ids).delete()
 
         self.stdout.write(f"  Deleted {leg_count} Legs")
         self.stdout.write(f"  Deleted {journey_count} Journeys")

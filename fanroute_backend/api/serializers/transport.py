@@ -3,6 +3,7 @@ from transport.models import Station, Leg, Journey, Trip
 
 
 class StationSerializer(serializers.ModelSerializer):
+    # Keep the existing API field for clients while the model uses MOTIS stop IDs.
     ibnr = serializers.CharField(source="stop_id", read_only=True)
 
     class Meta:

@@ -12,8 +12,9 @@ from transport.services.railway import RailwayService
 # ---------------------------------------------------------------------------
 
 MOCK_LOCATIONS_RESPONSE = [
-    {"type": "STOP", "id": "platform", "parentId": "8000105", "name": "Frankfurt(Main)Hbf"},
-    {"type": "STOP", "id": "8000261", "name": "München Hbf"},
+    {"type": "STOP", "id": "platform", "parentId": "8000105", "name": "Frankfurt(Main)Hbf",
+     "lat": 50.1, "lon": 8.66},
+    {"type": "STOP", "id": "8000261", "name": "München Hbf", "lat": 48.14, "lon": 11.56},
     {"type": "PLACE", "id": "990001", "name": "Some Museum"},
     {"type": "ADDRESS", "id": "990002", "name": "Some Street 1"},
 ]
@@ -65,11 +66,12 @@ MOCK_JOURNEY_RESPONSE = {
 
 
 MOCK_LOCATIONS_FRANKFURT = [
-    {"type": "STOP", "id": "platform", "parentId": "8000105", "name": "Frankfurt(Main)Hbf"},
+    {"type": "STOP", "id": "platform", "parentId": "8000105", "name": "Frankfurt(Main)Hbf",
+     "lat": 50.1, "lon": 8.66},
 ]
 
 MOCK_LOCATIONS_MUNICH = [
-    {"type": "STOP", "id": "8000261", "name": "München Hbf"},
+    {"type": "STOP", "id": "8000261", "name": "München Hbf", "lat": 48.14, "lon": 11.56},
 ]
 
 
@@ -97,7 +99,7 @@ class LookupStationIdsTestCase(TestCase):
                 raise_for_status=lambda: None,
                 json=lambda: MOCK_LOCATIONS_RESPONSE,
             )
-            results = self._lookup("Frankfurt", limit=5)
+            results = self._lookup("Anywhere", limit=5)
 
         self.assertIsInstance(results, list)
         self.assertTrue(all("name" in r and "id" in r for r in results))
@@ -108,7 +110,7 @@ class LookupStationIdsTestCase(TestCase):
                 raise_for_status=lambda: None,
                 json=lambda: MOCK_LOCATIONS_RESPONSE,
             )
-            results = self._lookup("Frankfurt", limit=5)
+            results = self._lookup("Anywhere", limit=5)
 
         returned_ids = {r["id"] for r in results}
         self.assertNotIn("990001", returned_ids)  # poi
@@ -123,10 +125,10 @@ class LookupStationIdsTestCase(TestCase):
                 raise_for_status=lambda: None,
                 json=lambda: MOCK_LOCATIONS_RESPONSE,
             )
-            results = self._lookup("Frankfurt", limit=1)
+            results = self._lookup("Anywhere", limit=1)
 
             _, kwargs = mock_get.call_args
-            self.assertEqual(kwargs["params"], {"text": "Frankfurt", "type": "STOP"})
+            self.assertEqual(kwargs["params"], {"text": "Anywhere", "type": "STOP"})
             self.assertEqual(len(results), 1)
             self.assertEqual(mock_get.call_args.args[0], "https://api.transitous.org/api/v1/geocode")
             self.assertIn("User-Agent", kwargs["headers"])
@@ -149,6 +151,32 @@ class LookupStationIdsTestCase(TestCase):
 
             with self.assertRaises(Exception):
                 self._lookup("Frankfurt", limit=1)
+
+    def test_city_names_select_german_hauptbahnhof(self):
+        examples = (
+            ("Berlin", "Berlin Hauptbahnhof", "S+U Berlin Hauptbahnhof", 52.52, 13.37),
+            ("München", "München Hbf", "München Hbf", 48.14, 11.56),
+            ("Frankfurt", "Frankfurt(Main)Hbf", "Frankfurt(Main)Hbf", 50.1, 8.66),
+            ("Dortmund", "Dortmund Hbf", "Dortmund Hbf", 51.52, 7.46),
+        )
+        for city, query, station, lat, lon in examples:
+            with self.subTest(city=city), patch("transport.services.railway.requests.get") as mock_get:
+                mock_get.return_value.json.return_value = [
+                    {"type": "STOP", "id": "wrong", "name": f"{city} Ost"},
+                    {"type": "STOP", "id": "wrong-country", "name": station, "lat": 4, "lon": -74},
+                    {"type": "STOP", "id": "platform", "parentId": "hbf", "name": station,
+                     "lat": lat, "lon": lon},
+                ]
+                result = self._lookup(city, limit=1)
+                self.assertEqual(result, [{"id": "hbf", "name": station}])
+                self.assertEqual(mock_get.call_args.kwargs["params"]["text"], query)
+
+    def test_city_without_hauptbahnhof_match_returns_no_stop(self):
+        with patch("transport.services.railway.requests.get") as mock_get:
+            mock_get.return_value.json.return_value = [
+                {"type": "STOP", "id": "wrong", "name": "München Ost"}
+            ]
+            self.assertEqual(self._lookup("München"), [])
 
 
 # ---------------------------------------------------------------------------
@@ -228,8 +256,19 @@ class GetJourneysTestCase(TestCase):
         self.assertEqual(journeys_call.kwargs["params"]["arriveBy"], "false")
         self.assertEqual(
             journeys_call.kwargs["params"]["time"],
-            fixed_now.isoformat(),
+            "2026-03-15T12:00:00+01:00",
         )
+
+    def test_naive_times_use_berlin_timezone_and_aware_times_are_preserved(self):
+        for value, expected in (
+            (datetime(2026, 3, 28, 14), "2026-03-28T14:00:00+01:00"),
+            (datetime(2026, 7, 28, 14), "2026-07-28T14:00:00+02:00"),
+            (datetime(2026, 7, 28, 14, tzinfo=timezone.utc), "2026-07-28T14:00:00+00:00"),
+        ):
+            with self.subTest(value=value), patch("transport.services.railway.requests.get") as mock_get:
+                self._patch_lookup(mock_get)
+                self.service.get_journeys("Frankfurt", "München", departure_time=value)
+                self.assertEqual(mock_get.call_args.kwargs["params"]["time"], expected)
 
     def test_get_journeys_uses_station_ids_in_params(self):
         with patch("transport.services.railway.requests.get") as mock_get:
@@ -385,6 +424,62 @@ class GetOrFetchJourneysTestCase(TestCase):
         self.service = RailwayService()
         self.earliest = datetime(2026, 3, 15, 14, 0, tzinfo=timezone.utc)
         self.latest = datetime(2026, 3, 15, 22, 0, tzinfo=timezone.utc)
+        patcher = patch.object(
+            self.service, "_RailwayService__lookup_station_ids",
+            side_effect=lambda name, limit: [{"id": "8000261" if name in (
+                "München", "Station 8000261"
+            ) else "8000105"}],
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_cache_uses_stop_ids_even_when_names_differ_or_collide(self):
+        journey = _make_db_journey(
+            "8000105", "8000261", datetime(2026, 3, 15, 17, tzinfo=timezone.utc)
+        )
+        journey.origin.name = "S+U Berlin Hauptbahnhof"
+        journey.origin.save()
+        other = _make_db_journey(
+            "other", "8000261", datetime(2026, 3, 15, 18, tzinfo=timezone.utc)
+        )
+        other.origin.name = "Berlin"
+        other.origin.save()
+        with patch.object(self.service, "_plan_journeys", return_value=[]):
+            result = self.service.get_or_fetch_journeys(
+                "Berlin", "München", self.earliest, self.latest
+            )
+        self.assertEqual([item.pk for item in result], [journey.pk])
+
+    def test_naive_cache_window_uses_berlin_time(self):
+        journey = _make_db_journey(
+            "8000105", "8000261", datetime(2026, 3, 15, 13, tzinfo=timezone.utc)
+        )
+        with patch.object(self.service, "_plan_journeys", return_value=[]):
+            result = self.service.get_or_fetch_journeys(
+                "Berlin", "München", datetime(2026, 3, 15, 14),
+                datetime(2026, 3, 15, 15), max_results=1,
+            )
+        self.assertEqual([item.pk for item in result], [journey.pk])
+
+    def test_newly_saved_journey_is_returned_by_stop_id(self):
+        itinerary = {
+            "legs": [{
+                "mode": "HIGHSPEED_RAIL",
+                "from": {"stopId": "8000105", "name": "S+U Berlin Hauptbahnhof"},
+                "to": {"stopId": "8000261", "name": "München Hbf"},
+                "startTime": "2026-03-15T16:00:00Z",
+                "endTime": "2026-03-15T19:00:00Z",
+                "tripShortName": "ICE 1107",
+            }]
+        }
+        with patch.object(self.service, "_plan_journeys", return_value=[itinerary]) as plan:
+            result = self.service.get_or_fetch_journeys(
+                "Berlin", "München", self.earliest, self.latest, force_refresh=True
+            )
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].origin.name, "S+U Berlin Hauptbahnhof")
+        self.assertEqual(plan.call_args.kwargs["start"], "8000105")
+        self.assertEqual(plan.call_args.kwargs["destination"], "8000261")
 
     def test_uses_existing_journeys_when_cache_is_sufficient(self):
         # Create 5 matching journeys in the DB
@@ -395,7 +490,7 @@ class GetOrFetchJourneysTestCase(TestCase):
                 datetime(2026, 3, 15, hour, 0, tzinfo=timezone.utc),
             )
 
-        with patch.object(self.service, "get_and_save_journeys") as mock_save:
+        with patch.object(self.service, "_plan_journeys") as mock_save:
             result = self.service.get_or_fetch_journeys(
                 "Station 8000105",
                 "Station 8000261",
@@ -409,7 +504,7 @@ class GetOrFetchJourneysTestCase(TestCase):
 
     def test_calls_api_when_db_is_empty(self):
         with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
+            self.service, "_plan_journeys", return_value=[]
         ) as mock_save:
             self.service.get_or_fetch_journeys(
                 "Station 8000105",
@@ -431,7 +526,7 @@ class GetOrFetchJourneysTestCase(TestCase):
         )
 
         with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
+            self.service, "_plan_journeys", return_value=[]
         ) as mock_save:
             self.service.get_or_fetch_journeys(
                 "Station 8000105",
@@ -455,7 +550,7 @@ class GetOrFetchJourneysTestCase(TestCase):
             "8000105", "8000261", datetime(2026, 3, 15, 17, 0, tzinfo=timezone.utc)
         )
 
-        with patch.object(self.service, "get_and_save_journeys", return_value=[]):
+        with patch.object(self.service, "_plan_journeys", return_value=[]):
             result = self.service.get_or_fetch_journeys(
                 "Station 8000105",
                 "Station 8000261",
@@ -477,7 +572,7 @@ class GetOrFetchJourneysTestCase(TestCase):
             "9999999", "8888888", datetime(2026, 3, 15, 17, 0, tzinfo=timezone.utc)
         )
 
-        with patch.object(self.service, "get_and_save_journeys", return_value=[]):
+        with patch.object(self.service, "_plan_journeys", return_value=[]):
             result = self.service.get_or_fetch_journeys(
                 "Station 8000105",
                 "Station 8000261",
@@ -497,7 +592,7 @@ class GetOrFetchJourneysTestCase(TestCase):
                 datetime(2026, 3, 15, hour, 0, tzinfo=timezone.utc),
             )
 
-        with patch.object(self.service, "get_and_save_journeys", return_value=[]):
+        with patch.object(self.service, "_plan_journeys", return_value=[]):
             result = self.service.get_or_fetch_journeys(
                 "Station 8000105",
                 "Station 8000261",
@@ -522,7 +617,7 @@ class GetOrFetchJourneysTestCase(TestCase):
             journey.departure_time = datetime(2026, 3, 15, hour, 0, tzinfo=timezone.utc)
             journey.save()
 
-        with patch.object(self.service, "get_and_save_journeys", return_value=[]):
+        with patch.object(self.service, "_plan_journeys", return_value=[]):
             result = self.service.get_or_fetch_journeys(
                 "Station 8000105",
                 "Station 8000261",
@@ -550,7 +645,7 @@ class GetOrFetchJourneysTestCase(TestCase):
             "8000105", "8000261", datetime(2026, 3, 15, 23, 0, tzinfo=timezone.utc)
         )  # Outside (after)
 
-        with patch.object(self.service, "get_and_save_journeys", return_value=[]):
+        with patch.object(self.service, "_plan_journeys", return_value=[]):
             result = self.service.get_or_fetch_journeys(
                 "Station 8000105",
                 "Station 8000261",
@@ -575,7 +670,7 @@ class GetOrFetchJourneysTestCase(TestCase):
             )
 
         with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
+            self.service, "_plan_journeys", return_value=[]
         ) as mock_save:
             result = self.service.get_or_fetch_journeys(
                 "Station 8000105",
@@ -601,7 +696,7 @@ class GetOrFetchJourneysTestCase(TestCase):
             )
 
         with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
+            self.service, "_plan_journeys", return_value=[]
         ) as mock_save:
             result = self.service.get_or_fetch_journeys(
                 "Station 8000105",
@@ -619,7 +714,7 @@ class GetOrFetchJourneysTestCase(TestCase):
     def test_mode_departure_passes_departure_time_to_api(self):
         """Verify API call uses departure_time param when mode='departure'"""
         with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
+            self.service, "_plan_journeys", return_value=[]
         ) as mock_save:
             self.service.get_or_fetch_journeys(
                 "Frankfurt",
@@ -663,7 +758,7 @@ class GetOrFetchJourneysTestCase(TestCase):
             arrival_time=datetime(2026, 3, 15, 16, 0, tzinfo=timezone.utc),
         )
 
-        with patch.object(self.service, "get_and_save_journeys", return_value=[]):
+        with patch.object(self.service, "_plan_journeys", return_value=[]):
             result = self.service.get_or_fetch_journeys(
                 "Station 8000105",
                 "Station 8000261",
@@ -701,7 +796,7 @@ class GetOrFetchJourneysTestCase(TestCase):
             arrival_time=datetime(2026, 3, 15, 23, 0, tzinfo=timezone.utc),
         )
 
-        with patch.object(self.service, "get_and_save_journeys", return_value=[]):
+        with patch.object(self.service, "_plan_journeys", return_value=[]):
             result = self.service.get_or_fetch_journeys(
                 "Station 8000105",
                 "Station 8000261",
@@ -725,7 +820,7 @@ class GetOrFetchJourneysTestCase(TestCase):
             )
 
         with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
+            self.service, "_plan_journeys", return_value=[]
         ) as mock_save:
             self.service.get_or_fetch_journeys(
                 "Station 8000105",
@@ -751,7 +846,7 @@ class GetOrFetchJourneysTestCase(TestCase):
             )
 
         with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
+            self.service, "_plan_journeys", return_value=[]
         ) as mock_save:
             result = self.service.get_or_fetch_journeys(
                 "Station 8000105",
@@ -769,7 +864,7 @@ class GetOrFetchJourneysTestCase(TestCase):
     def test_mode_departure_passes_departure_time_to_api(self):
         """Verify API call uses departure_time param when mode='departure'"""
         with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
+            self.service, "_plan_journeys", return_value=[]
         ) as mock_save:
             self.service.get_or_fetch_journeys(
                 "Station 8000105",
