@@ -117,7 +117,7 @@ Small to medium, about 1 to 2 days including tests. The public methods and the A
    - Map `train_type` and `train_number` from `tripShortName` (a combined string like `"ICE 1107"`), splitting category and number.
    - Itineraries have no top-level `legs[0]` quirks. The first and last legs may be walks (the existing code also takes the first and last leg for journey endpoints).
 3. Tests: update the fixtures in `test_railway_service.py` and `test_journey_mapper.py`, and rewrite the URL assertion at line 247. The mocks hide the outage, so add one opt-in live test.
-4. Docs: AGENTS.md section 4 and 5, README line 179, `.github/copilot-instructions.md` lines 22 and 64, which all name `v6.db.transport.rest`. `GLOSSARY.md` avoids "Route"/"Segment", and `scripts/check_glossary.py` runs in CI, so keep that vocabulary in new docs.
+4. Docs: AGENTS.md section 4 and 5, README line 179, `.github/copilot-instructions.md` lines 22 and 64, which all name `v6.db.transport.rest`. `scripts/check_glossary.py` runs in CI and fails on the terms `GLOSSARY.md` says to avoid, so keep its vocabulary in new docs.
 5. Drop `pyhafas` from `pyproject.toml` since it is unused (separate cleanup, optional).
 
 ### Main risks
