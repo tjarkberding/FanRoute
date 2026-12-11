@@ -1,23 +1,62 @@
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Optional
+from zoneinfo import ZoneInfo
 import requests
 
-from transport.models import Journey
+from transport.models import Journey, JourneySearch
+from transport.services.journey_cache import JourneyCache
 from transport.services.mapper import JourneyMapper
+from transport.services.station_identity import station_key
+from transport.services.station_lookup import best_match, city_query, with_umlauts
 
-
+TRANSIT_MODES = "RAIL,TRAM,BUS"
 APP_NAME = "FanRoute"
 APP_VERSION = "0.1.0"
 APP_CONTACT = "https://github.com/tjarkberding/FanRoute"
 # Transitous requires app name, version and a contact on every request.
 USER_AGENT = f"{APP_NAME}/{APP_VERSION} (+{APP_CONTACT})"
+BERLIN_TIME = ZoneInfo("Europe/Berlin")
+# Geocoding is restricted to rail so that bus stops cannot outrank a main station.
+MAIN_STATION_MODES = "HIGHSPEED_RAIL,LONG_DISTANCE,REGIONAL_RAIL"
+
+
+@dataclass(frozen=True)
+class MainStation:
+    """The station a city name resolves to."""
+
+    geocode_id: str
+    name: str
+
+    @property
+    def key(self) -> str:
+        return station_key(self.geocode_id)
+
+
+@dataclass(frozen=True)
+class Endpoints:
+    """The two stations of a journey search."""
+
+    origin: MainStation
+    destination: MainStation
+
+    @property
+    def search_keys(self) -> dict[str, str]:
+        return {
+            "search_origin_id": self.origin.key,
+            "search_destination_id": self.destination.key,
+        }
+
+
+def _berlin_time(value: datetime) -> datetime:
+    return value.replace(tzinfo=BERLIN_TIME) if value.utcoffset() is None else value
 
 
 class RailwayService:
     def __init__(self):
-        self.BASE_URL = "https://v6.db.transport.rest"
-        self.HEADERS = {"User-Agent": USER_AGENT}
+        self.BASE_URL = "https://api.transitous.org/api"
         self.mapper = JourneyMapper()
+        self.cache = JourneyCache()
 
     def get_or_fetch_journeys(
         self,
@@ -30,7 +69,7 @@ class RailwayService:
         force_refresh: bool = False,
     ) -> list[Journey]:
         """
-        Get journeys from DB or fetch from API.
+        Answer a search from the cache, or fetch it from the API.
 
         Args:
             origin: Origin city name
@@ -40,47 +79,37 @@ class RailwayService:
             mode: 'arrival' - filter by arrival_time window
                   'departure' - filter by departure_time window
             max_results: Maximum number of journeys to return
-            force_refresh: If True, skip DB check and fetch fresh from API
+            force_refresh: If True, replace the cached answer by a fresh one
 
         Returns:
             List of Journey objects
         """
-        time_field = "arrival_time" if mode == "arrival" else "departure_time"
+        mode = JourneySearch.Mode(mode)
+        endpoints = self._find_endpoints(origin, destination)
+        if not endpoints:
+            return []
 
-        if not force_refresh:
-            # Try to get existing journeys from DB
-            existing = Journey.objects.filter(
-                origin__name__icontains=origin,
-                destination__name__icontains=destination,
-                **{f"{time_field}__gte": earliest_time},
-                **{f"{time_field}__lte": latest_time},
-            ).order_by(f"-{time_field}")
+        search = {
+            **endpoints.search_keys,
+            "mode": mode,
+            "earliest_time": _berlin_time(earliest_time),
+            "latest_time": _berlin_time(latest_time),
+            "max_results": max_results,
+        }
+        if not force_refresh and (cached := self.cache.find(search)):
+            return cached
 
-            if existing.count() >= max_results:
-                return list(existing[:max_results])
-
-            needed = max_results - existing.count()
+        if mode == JourneySearch.Mode.ARRIVAL:
+            time = {"arrival_time": search["latest_time"]}
         else:
-            needed = max_results
-
-        # Fetch from API
-        api_kwargs = {"start": origin, "destination": destination, "results": needed}
-        if mode == "arrival":
-            api_kwargs["arrival_time"] = latest_time
-        else:
-            api_kwargs["departure_time"] = earliest_time
-
-        self.get_and_save_journeys(**api_kwargs)
-
-        # Return combined results from DB
-        return list(
-            Journey.objects.filter(
-                origin__name__icontains=origin,
-                destination__name__icontains=destination,
-                **{f"{time_field}__gte": earliest_time},
-                **{f"{time_field}__lte": latest_time},
-            ).order_by(f"-{time_field}")[:max_results]
+            time = {"departure_time": search["earliest_time"]}
+        api_journeys = self._plan_journeys(
+            start=endpoints.origin.geocode_id,
+            destination=endpoints.destination.geocode_id,
+            results=max_results,
+            **time,
         )
+        return self.cache.store(search, self.mapper.create_journeys(api_journeys))
 
     def get_journeys(
         self,
@@ -90,27 +119,42 @@ class RailwayService:
         arrival_time: Optional[datetime] = None,
         results: int = 5,
     ) -> list[dict]:
+        endpoints = self._find_endpoints(start, destination)
+        if not endpoints:
+            return []
 
-        start_IBNR = self.__lookup_station_ids(start, limit=1)
-        destination_IBNR = self.__lookup_station_ids(destination, limit=1)
+        return self._plan_journeys(
+            endpoints.origin.geocode_id, endpoints.destination.geocode_id,
+            departure_time, arrival_time, results,
+        )
+
+    def _plan_journeys(
+        self,
+        start: str,
+        destination: str,
+        departure_time: Optional[datetime] = None,
+        arrival_time: Optional[datetime] = None,
+        results: int = 5,
+    ) -> list[dict]:
+        time = _berlin_time(arrival_time or departure_time or datetime.now(BERLIN_TIME))
         params = {
-            "from": start_IBNR[0]["id"],
-            "to": destination_IBNR[0]["id"],
-            "results": results,
+            "fromPlace": start,
+            "toPlace": destination,
+            # Transitous silently answers for another day when given microseconds.
+            "time": time.isoformat(timespec="seconds"),
+            "arriveBy": "true" if arrival_time else "false",
+            "numItineraries": results,
+            "detailedLegs": "false",
+            "transitModes": TRANSIT_MODES,
         }
+        return self._get("/v6/plan", params).get("itineraries", [])
 
-        if arrival_time:
-            params["arrival"] = arrival_time.isoformat()
-        elif departure_time:
-            params["departure"] = departure_time.isoformat()
-        else:
-            params["departure"] = datetime.now().isoformat()
-
+    def _get(self, path: str, params: dict):
         response = requests.get(
-            f"{self.BASE_URL}/journeys", params=params, headers=self.HEADERS
+            f"{self.BASE_URL}{path}", params=params, headers={"User-Agent": USER_AGENT}
         )
         response.raise_for_status()
-        return response.json().get("journeys", [])
+        return response.json()
 
     def get_and_save_journeys(
         self,
@@ -120,21 +164,33 @@ class RailwayService:
         arrival_time: Optional[datetime] = None,
         results: int = 5,
     ) -> list[Journey]:
-        api_data = self.get_journeys(
-            start, destination, departure_time, arrival_time, results
+        return self.mapper.create_journeys(
+            self.get_journeys(start, destination, departure_time, arrival_time, results)
         )
-        return self.mapper.create_journeys(api_data)
 
-    def __lookup_station_ids(
-        self, name: str, limit: int = 5
-    ) -> list[dict]:  # ToDo: write tests with mocks for this function
-        params = {"query": name, "poi": "false", "addresses": "false", "results": limit}
-        r = requests.get(
-            f"{self.BASE_URL}/locations", params=params, headers=self.HEADERS
-        )
-        r.raise_for_status()
-        return [
-            {"name": item["name"], "id": item["id"]}
-            for item in r.json()
-            if item.get("type") in ("stop", "station")
-        ]
+    def find_main_station(self, city: str) -> Optional[MainStation]:
+        """Resolve a city name to that German city's most important rail station.
+
+        The name of a particular German station is accepted as well.
+        """
+        query = city_query(city)
+        best = self._geocode(query)
+        if not best and (restored := with_umlauts(query)) != query:
+            best = self._geocode(restored)
+        return MainStation(geocode_id=best["id"], name=best["name"]) if best else None
+
+    def _geocode(self, query: str) -> Optional[dict]:
+        params = {
+            "text": query,
+            "type": "STOP",
+            "mode": MAIN_STATION_MODES,
+            "language": "de",
+            "numResults": 10,
+        }
+        return best_match(self._get("/v1/geocode", params), query)
+
+    def _find_endpoints(self, origin: str, destination: str) -> Optional[Endpoints]:
+        """Resolve both cities of a search, or None if either has no station."""
+        start = self.find_main_station(origin)
+        end = self.find_main_station(destination)
+        return Endpoints(start, end) if start and end else None

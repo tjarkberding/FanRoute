@@ -7,9 +7,9 @@ from transport.models import Station, Journey, Leg
 
 class LegMatchesTestCase(TestCase):
     def setUp(self):
-        self.station_a = Station.objects.create(name="Station A", ibnr="8000001")
-        self.station_b = Station.objects.create(name="Station B", ibnr="8000002")
-        self.station_c = Station.objects.create(name="Station C", ibnr="8000003")
+        self.station_a = Station.objects.create(name="Station A", stop_id="8000001")
+        self.station_b = Station.objects.create(name="Station B", stop_id="8000002")
+        self.station_c = Station.objects.create(name="Station C", stop_id="8000003")
 
         self.journey_1 = Journey.objects.create(
             origin=self.station_a,
@@ -126,8 +126,8 @@ class LegMatchesTestCase(TestCase):
 
         self.assertFalse(self.base_leg.matches(leg_different_train))
 
-    def test_matches_different_train_type_still_matches(self):
-        """Legs with different train_type but same train_number should still match"""
+    def test_matches_different_train_type(self):
+        """Legs with different train types must not match."""
         leg_different_type = Leg.objects.create(
             journey=self.journey_2,
             origin=self.station_a,
@@ -139,4 +139,4 @@ class LegMatchesTestCase(TestCase):
             sequence=1,
         )
 
-        self.assertTrue(self.base_leg.matches(leg_different_type))
+        self.assertFalse(self.base_leg.matches(leg_different_type))

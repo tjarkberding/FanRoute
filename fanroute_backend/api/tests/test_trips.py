@@ -70,8 +70,8 @@ class TripViewSetTestCase(TestCase):
     def test_create_trip_with_journey_ids(self):
         """Can associate journeys via journey_ids"""
         # Create journeys
-        station_a = Station.objects.create(name="Berlin Hbf", ibnr="8000001")
-        station_b = Station.objects.create(name="Hamburg Hbf", ibnr="8000002")
+        station_a = Station.objects.create(name="Berlin Hbf", stop_id="8000001")
+        station_b = Station.objects.create(name="Hamburg Hbf", stop_id="8000002")
         journey1 = Journey.objects.create(
             origin=station_a,
             destination=station_b,
@@ -150,8 +150,8 @@ class TripViewSetTestCase(TestCase):
     def test_encounters_endpoint_returns_encounters(self):
         """GET /api/trips/{id}/encounters/ returns encounter list"""
         # Create a USER trip
-        station_a = Station.objects.create(name="Station A", ibnr="8000001")
-        station_b = Station.objects.create(name="Station B", ibnr="8000002")
+        station_a = Station.objects.create(name="Station A", stop_id="8000001")
+        station_b = Station.objects.create(name="Station B", stop_id="8000002")
 
         journey_1 = Journey.objects.create(
             origin=station_a,

@@ -132,8 +132,8 @@ class TripModelTestCase(TestCase):
             travel_date=datetime(2025, 4, 1, tzinfo=timezone.utc).date(),
         )
 
-        station_a = Station.objects.create(name="Berlin Hbf", ibnr="8000001")
-        station_b = Station.objects.create(name="München Hbf", ibnr="8000261")
+        station_a = Station.objects.create(name="Berlin Hbf", stop_id="8000001")
+        station_b = Station.objects.create(name="München Hbf", stop_id="8000261")
 
         journey1 = Journey.objects.create(
             origin=station_a,

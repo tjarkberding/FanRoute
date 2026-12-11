@@ -1,117 +1,105 @@
-from unittest import skip
+import os
+from datetime import timedelta
+from unittest import skipUnless
+from unittest.mock import patch
 
+import requests
 from django.test import TestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
 
 from transport.models import Journey, Leg, Station
 from transport.services.railway import RailwayService
 
 
+@skipUnless(os.environ.get("FANROUTE_LIVE_TESTS") == "1", "Live API test is opt-in")
 class RailwayServiceIntegrationTestCase(TestCase):
-    """
-    Integration tests that make real API calls to Deutsche Bahn (v6.db.transport.rest).
-
-    These tests are slow and depend on external network availability.
-    They serve as a contract check: if an API change breaks the response
-    structure our code relies on, these tests will catch it.
-
-    Run explicitly with:
-        python manage.py test transport.tests.test_integration
-
-    Remove the @skip decorator to actually execute them.
-    """
-
     def setUp(self):
         self.service = RailwayService()
+        self.departure = timezone.now() + timedelta(days=1)
 
-    @skip("Integration test - makes real API call to Deutsche Bahn")
-    def test_real_api_station_lookup(self):
-        """Verify the /locations endpoint still returns stop/station objects with id and name."""
-        results = self.service._RailwayService__lookup_station_ids("Frankfurt", limit=3)
+    def test_real_api_cities_resolve_to_their_main_station(self):
+        for city, station_id in (
+            ("Berlin", "de:11000:900003200"),
+            ("München", "de:09162:100"),
+            ("Munich", "de:09162:100"),
+            ("Frankfurt", "de:06412:10"),
+            ("Frankfurt am Main", "de:06412:10"),
+            ("Dortmund", "de:05913:131"),
+            ("Cologne", "de:05315:11201"),
+            ("Koeln", "de:05315:11201"),
+            ("Muenchen", "de:09162:100"),
+            ("Nuremberg", "de:09564:510"),
+            ("Berlin Ostbahnhof", "de:11000:900120005"),
+        ):
+            with self.subTest(city=city):
+                station = self.service.find_main_station(city)
+                self.assertIsNotNone(station)
+                self.assertEqual(station.key, station_id, station.name)
 
-        self.assertIsInstance(results, list)
-        self.assertGreater(len(results), 0)
+    def test_real_api_repeated_search_is_answered_from_the_cache(self):
+        query = {
+            "origin": "Frankfurt am Main",
+            "destination": "München",
+            "datetime": self.departure.isoformat(),
+            "mode": "departure",
+            "window_hours": 12,
+        }
+        client = APIClient()
+        with patch("transport.services.railway.requests.get", wraps=requests.get) as spy:
+            first = client.get("/api/journeys/search/", query)
+            second = client.get("/api/journeys/search/", query)
 
-        for station in results:
-            self.assertIn("id", station)
-            self.assertIn("name", station)
-            self.assertIsInstance(station["id"], str)
-            self.assertIsInstance(station["name"], str)
+        self.assertEqual(first.status_code, 200)
+        self.assertTrue(first.data["journeys"])
+        self.assertEqual(second.data, first.data)
+        plan_calls = [c for c in spy.call_args_list if c.args[0].endswith("/v6/plan")]
+        self.assertEqual(len(plan_calls), 1)
 
-        print(f"\n[integration] station lookup: {results}")
-
-    @skip("Integration test - makes real API call to Deutsche Bahn")
     def test_real_api_journey_search(self):
-        """Verify the /journeys endpoint returns journeys with the expected structure."""
-        journeys = self.service.get_journeys("Stuttgart", "München", results=2)
-
+        journeys = self.service.get_journeys(
+            "Berlin", "München", departure_time=self.departure, results=2
+        )
         self.assertIsInstance(journeys, list)
-        self.assertLessEqual(len(journeys), 2)
+        self.assertTrue(journeys)
+        self.assertTrue(journeys[0]["legs"])
 
-        if journeys:
-            journey = journeys[0]
-            self.assertIn("legs", journey)
-            self.assertIsInstance(journey["legs"], list)
-            self.assertGreater(len(journey["legs"]), 0)
-
-            leg = journey["legs"][0]
-            self.assertIn("origin", leg)
-            self.assertIn("destination", leg)
-            self.assertIn("departure", leg)
-            self.assertIn("arrival", leg)
-
-        print(f"\n[integration] journey search returned {len(journeys)} journey(s)")
-
-    @skip("Integration test - makes real API call to Deutsche Bahn")
     def test_real_api_response_structure_contract(self):
-        """
-        Assert that the API response structure our mapper depends on has not changed.
-        If this test fails after a period of working, the API contract has changed.
-        """
-        journeys = self.service.get_journeys("Frankfurt", "München", results=1)
+        journeys = self.service.get_journeys(
+            "Frankfurt", "München", departure_time=self.departure, results=1
+        )
+        self.assertTrue(journeys)
+        transit_legs = [leg for leg in journeys[0]["legs"] if leg["mode"] != "WALK"]
+        self.assertTrue(transit_legs)
+        for leg in transit_legs:
+            for key in ("from", "to", "startTime", "endTime"):
+                self.assertIn(key, leg)
+            for place in (leg["from"], leg["to"]):
+                self.assertTrue(place.get("parentId") or place.get("stopId"))
+                self.assertTrue(place["name"])
 
-        self.assertIsInstance(journeys, list)
-        if not journeys:
-            self.skipTest("No journeys returned - cannot verify structure")
-
-        leg = journeys[0]["legs"][0]
-
-        # Fields the mapper reads
-        self.assertIn("origin", leg)
-        self.assertIn("destination", leg)
-        self.assertIn("departure", leg)
-        self.assertIn("arrival", leg)
-
-        self.assertIn("id", leg["origin"])
-        self.assertIn("name", leg["origin"])
-        self.assertIn("id", leg["destination"])
-        self.assertIn("name", leg["destination"])
-
-    @skip("Integration test - full end-to-end with database write")
     def test_full_flow_api_to_database(self):
-        """
-        Call get_and_save_journeys and verify Journey/Station/Leg objects land in the DB.
-        """
-        journeys = self.service.get_and_save_journeys("Stuttgart", "München", results=1)
-
-        self.assertIsInstance(journeys, list)
+        journeys = self.service.get_and_save_journeys(
+            "Frankfurt", "München", departure_time=self.departure, results=1
+        )
+        self.assertTrue(journeys)
         self.assertGreater(Journey.objects.count(), 0)
         self.assertGreater(Station.objects.count(), 0)
+        self.assertGreater(Leg.objects.count(), 0)
+        self.assertTrue(journeys[0].legs.exists())
 
-        if journeys:
-            journey = journeys[0]
-            self.assertIsNotNone(journey.origin)
-            self.assertIsNotNone(journey.destination)
-            self.assertIsNotNone(journey.departure_time)
-            self.assertIsNotNone(journey.arrival_time)
-            self.assertGreater(journey.legs.count(), 0)
-
-            leg = journey.legs.first()
-            self.assertIsNotNone(leg.origin)
-            self.assertIsNotNone(leg.destination)
-
-        print(
-            f"\n[integration] DB state — "
-            f"Journeys: {Journey.objects.count()}, "
-            f"Stations: {Station.objects.count()}, "
-            f"Legs: {Leg.objects.count()}"
+    def test_berlin_to_munich_search(self):
+        response = APIClient().get(
+            "/api/journeys/search/",
+            {
+                "origin": "Berlin",
+                "destination": "München",
+                "datetime": self.departure.isoformat(),
+                "mode": "departure",
+                "window_hours": 12,
+                "refresh": "true",
+            },
         )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["journeys"])
+        self.assertTrue(response.data["journeys"][0]["legs"])

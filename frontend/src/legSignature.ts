@@ -6,6 +6,7 @@ export function legSignature(leg: Leg): string {
     leg.destination.id,
     leg.departure_time,
     leg.arrival_time,
+    leg.train_type,
     leg.train_number,
   ]);
 }

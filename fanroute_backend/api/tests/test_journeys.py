@@ -6,12 +6,34 @@ from rest_framework.test import APIClient
 from rest_framework import status
 
 from transport.models import Station, Journey
+from transport.tests.fake_transitous import FakeTransitous, itinerary
 
 
 class JourneySearchViewTestCase(TestCase):
     def setUp(self):
         self.client = APIClient()
         self.url = "/api/journeys/search/"
+
+    def test_search_maps_and_returns_journey_with_naive_datetime(self):
+        api = FakeTransitous([itinerary(
+            "2026-03-28T09:00:00+01:00", "2026-03-28T13:30:00+01:00"
+        )])
+        query = {"origin": "Frankfurt", "destination": "Munich",
+                 "datetime": "2026-03-28T14:00:00"}
+
+        with patch("transport.services.railway.requests.get", side_effect=api):
+            result = self.client.get(self.url, query)
+            repeated = self.client.get(self.url, query)
+
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(len(result.data["journeys"]), 1)
+        journey = result.data["journeys"][0]
+        self.assertEqual(journey["origin"]["name"], "Frankfurt (Main) Hauptbahnhof")
+        self.assertEqual(journey["origin"]["ibnr"], "de:06412:10")
+        self.assertEqual(repeated.data, result.data)
+        self.assertEqual(
+            [p["time"] for p in api.params_for("/v6/plan")], ["2026-03-28T14:00:00+01:00"]
+        )
 
     def test_search_requires_origin_destination_datetime(self):
         """400 error when required params are missing"""
@@ -64,8 +86,8 @@ class JourneySearchViewTestCase(TestCase):
     def test_search_valid_params_returns_journeys(self, mock_get_journeys):
         """Successful search returns journey list"""
         # Create mock journey data
-        origin = Station.objects.create(name="Berlin Hbf", ibnr="8000001")
-        destination = Station.objects.create(name="München Hbf", ibnr="8000261")
+        origin = Station.objects.create(name="Berlin Hbf", stop_id="8000001")
+        destination = Station.objects.create(name="München Hbf", stop_id="8000261")
         journey = Journey.objects.create(
             origin=origin,
             destination=destination,

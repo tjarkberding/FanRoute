@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 
 class Station(models.Model):
     name = models.CharField(max_length=200)
-    ibnr = models.CharField(max_length=20, unique=True)  # DB-intern ID
+    stop_id = models.CharField(max_length=255, unique=True)
 
     def __str__(self) -> str:
         return self.name
@@ -21,7 +21,9 @@ class Journey(models.Model):
     arrival_time = models.DateTimeField()
 
     def __str__(self) -> str:
-        return f"{self.origin} ({self.departure_time.strftime('%d.%m %H:%M')}) → {self.destination} ({self.arrival_time.strftime('%d.%m %H:%M')})"
+        departure = self.departure_time.strftime('%d.%m %H:%M')
+        arrival = self.arrival_time.strftime('%d.%m %H:%M')
+        return f"{self.origin} ({departure}) → {self.destination} ({arrival})"
 
 
 class Leg(models.Model):
@@ -42,17 +44,67 @@ class Leg(models.Model):
         ordering = ["journey", "sequence"]
 
     def __str__(self):
-        return f"{self.origin} ({self.departure_time.strftime('%d.%m %H:%M')}) → {self.destination} ({self.arrival_time.strftime('%d.%m %H:%M')})"
+        departure = self.departure_time.strftime('%d.%m %H:%M')
+        arrival = self.arrival_time.strftime('%d.%m %H:%M')
+        return f"{self.origin} ({departure}) → {self.destination} ({arrival})"
+
+    @property
+    def identity(self) -> tuple:
+        """What makes two saved rows the same Leg."""
+        return (
+            self.origin_id,
+            self.destination_id,
+            self.departure_time,
+            self.arrival_time,
+            self.train_type,
+            self.train_number,
+        )
 
     def matches(self, other: "Leg") -> bool:
         """Check if this leg represents the same Leg as another Leg."""
-        return (
-            self.origin_id == other.origin_id
-            and self.destination_id == other.destination_id
-            and self.departure_time == other.departure_time
-            and self.arrival_time == other.arrival_time
-            and self.train_number == other.train_number
-        )
+        return self.identity == other.identity
+
+
+class JourneySearch(models.Model):
+    """A journey search the API has answered, with the Journeys of that answer.
+
+    Repeating the same search returns exactly these. The station keys are those of
+    the searched stations, which can differ from a Journey's origin and destination,
+    e.g. when a train leaves from a separate low-level station.
+    """
+
+    class Mode(models.TextChoices):
+        """Which time of a Journey the search window applies to."""
+
+        ARRIVAL = "arrival", "Arrival"
+        DEPARTURE = "departure", "Departure"
+
+        @property
+        def time_field(self) -> str:
+            return f"{self.value}_time"
+
+    search_origin_id = models.CharField(max_length=255)
+    search_destination_id = models.CharField(max_length=255)
+    mode = models.CharField(max_length=10, choices=Mode.choices)
+    earliest_time = models.DateTimeField()
+    latest_time = models.DateTimeField()
+    max_results = models.PositiveIntegerField()
+    journeys = models.ManyToManyField(Journey, related_name="searches")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=[
+                    "search_origin_id",
+                    "search_destination_id",
+                    "mode",
+                    "earliest_time",
+                    "latest_time",
+                    "max_results",
+                ],
+                name="unique_journey_search",
+            )
+        ]
 
 
 class Trip(models.Model):

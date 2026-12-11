@@ -38,7 +38,7 @@ class Command(BaseCommand):
 
         # Delete in reverse dependency order
         test_external_ids = [99901, 99902]
-        test_ibnrs = ["8000080", "8000096", "8000105", "8000261"]
+        test_stop_ids = ["8000080", "8000096", "8000105", "8000261"]
         test_team_names = ["Bayern Munich", "Dortmund", "Stuttgart"]
 
         # Get test matches
@@ -63,8 +63,8 @@ class Command(BaseCommand):
         team_count = Team.objects.filter(name__in=test_team_names).count()
         Team.objects.filter(name__in=test_team_names).delete()
 
-        station_count = Station.objects.filter(ibnr__in=test_ibnrs).count()
-        Station.objects.filter(ibnr__in=test_ibnrs).delete()
+        station_count = Station.objects.filter(stop_id__in=test_stop_ids).count()
+        Station.objects.filter(stop_id__in=test_stop_ids).delete()
 
         self.stdout.write(f"  Deleted {leg_count} Legs")
         self.stdout.write(f"  Deleted {journey_count} Journeys")
@@ -103,25 +103,25 @@ class Command(BaseCommand):
 
             # Create stations
             dortmund_hbf, created = Station.objects.get_or_create(
-                ibnr="8000080", defaults={"name": "Dortmund Hbf"}
+                stop_id="8000080", defaults={"name": "Dortmund Hbf"}
             )
             if created:
                 self.stdout.write(f"  Created station: {dortmund_hbf.name}")
 
             stuttgart_hbf, created = Station.objects.get_or_create(
-                ibnr="8000096", defaults={"name": "Stuttgart Hbf"}
+                stop_id="8000096", defaults={"name": "Stuttgart Hbf"}
             )
             if created:
                 self.stdout.write(f"  Created station: {stuttgart_hbf.name}")
 
             frankfurt_hbf, created = Station.objects.get_or_create(
-                ibnr="8000105", defaults={"name": "Frankfurt Hbf"}
+                stop_id="8000105", defaults={"name": "Frankfurt Hbf"}
             )
             if created:
                 self.stdout.write(f"  Created station: {frankfurt_hbf.name}")
 
             muenchen_hbf, created = Station.objects.get_or_create(
-                ibnr="8000261", defaults={"name": "München Hbf"}
+                stop_id="8000261", defaults={"name": "München Hbf"}
             )
             if created:
                 self.stdout.write(f"  Created station: {muenchen_hbf.name}")
