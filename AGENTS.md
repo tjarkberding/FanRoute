@@ -143,10 +143,12 @@ python manage.py find_encounters --trip_id <id>
   from unittest.mock import patch, MagicMock
 
   with patch("transport.services.railway.requests.get") as mock_get:
-      mock_get.return_value = MagicMock(json=lambda: {"journeys": []})
+      mock_get.return_value = MagicMock(json=lambda: [])
       mock_get.return_value.raise_for_status = lambda: None
-      journeys = svc.get_journeys("A", "B")
+      journeys = svc.get_journeys("A", "B")  # no station found, so no journeys
   ```
+- Live tests call Transitous and are skipped unless `FANROUTE_LIVE_TESTS=1` is set.
+  Run them sparingly: `$env:FANROUTE_LIVE_TESTS="1"; python manage.py test transport.tests.test_integration`
 - Run tests locally before opening a PR.
 
 ---
@@ -164,13 +166,18 @@ python manage.py find_encounters --trip_id <id>
 Each app has: `models.py`, `views.py`, `admin.py`, `migrations/`, `services/`.
 
 ### Transport App (`transport/`)
-- **Models**: `Station`, `Journey`, `Leg`, `Trip`
-  - `Leg.matches(other)`: checks if two legs represent the same Leg
+- **Models**: `Station`, `Journey`, `Leg`, `JourneySearch`, `Trip`
+  - `Station.stop_id`: the Transitous station key, e.g. `de:09162:100` (not an IBNR)
+  - `Leg.matches(other)`: same stations, times, train type and train number
   - `Trip`: represents a journey with `TripType` choices (AWAY, USER)
 - **Services**:
-  - `railway.py` → `RailwayService`: fetches from `https://v6.db.transport.rest`
+  - `railway.py` → `RailwayService`: fetches from `https://api.transitous.org/api` (MOTIS 2)
     - `get_or_fetch_journeys()`: supports `mode` (arrival/departure) and `force_refresh` parameters
-  - `mapper.py` → `JourneyMapper`: maps API JSON to ORM objects
+    - Allowed modes are in `TRANSIT_MODES` (rail, tram, bus; no long-distance coaches)
+  - `mapper.py` → `JourneyMapper`: maps API JSON to ORM objects, skipping walks
+  - `station_lookup.py` / `station_identity.py`: pick a city's main station and normalise stop ids
+  - `journey_cache.py` → `JourneyCache`: returns the stored answer of an identical search
+  - `duplicate_trains.py`: drops trains listed twice by different feeds
 
 ### Football App (`football/`)
 - **Models**: `Team`, `Match`
@@ -207,8 +214,12 @@ Each app has: `models.py`, `views.py`, `admin.py`, `migrations/`, `services/`.
 
 | Service | URL | Used By |
 |---------|-----|---------|
-| Deutsche Bahn | `https://v6.db.transport.rest` | `RailwayService` |
+| Transitous | `https://api.transitous.org/api` | `RailwayService` |
 | OpenLigaDB | `https://api.openligadb.de/` | `FootballService` |
+
+Transitous [usage policy](https://transitous.org/api/): open-source, non-commercial use only; send
+a User-Agent with app name, version and contact; keep the attribution to Transitous and
+OpenStreetMap; talk to the maintainers before exceeding 720 `/plan` requests per 24 hours.
 
 ---
 

@@ -22,7 +22,7 @@ The repository contains a Django REST API backend and an early React frontend th
 - SQLite
 - `uv` for Python dependency management
 - React 19, TypeScript, Vite, and Tailwind CSS 4 (frontend)
-- Deutsche Bahn transport REST API
+- Transitous (MOTIS 2) journey API
 - OpenLigaDB
 
 ## Project structure
@@ -176,7 +176,7 @@ node e2e-smoke.mjs
 
 ## External services
 
-- [DB transport REST](https://v6.db.transport.rest) supplies railway journey data.
+- [Transitous](https://transitous.org/api/) supplies journey data. It is free for open-source, non-commercial use ([data sources](https://transitous.org/sources/), map data © OpenStreetMap contributors).
 - [OpenLigaDB](https://api.openligadb.de/) supplies football match data.
 
 ## Development status
@@ -199,7 +199,5 @@ cp .env.example .env
 | `DJANGO_SECRET_KEY` | insecure dev key | Django secret key. Set this in any shared or deployed environment. |
 | `DJANGO_DEBUG` | `true` | Set to `false` outside development. |
 | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated list of allowed hosts. |
-| `DB_CLIENT_ID` | – | Deutsche Bahn API client ID. |
-| `DB_CLIENT_SECRET` | – | Deutsche Bahn API client secret. |
 
 The project is still development-oriented: it uses SQLite and no authentication is configured for the API, so it is not production-ready.

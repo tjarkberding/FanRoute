@@ -23,7 +23,7 @@ class RouteMatcherTestCase(TestCase):
         self.origin_station = Station.objects.create(
             name="Dortmund Hbf", stop_id="8000001"
         )
-        self.dest_station = Station.objects.create(name="München Hbf", stop_id="8000261")
+        self.dest_station = Station.objects.create(name="München Hbf", stop_id="de:09162:100")
 
     @patch("transport.services.railway.RailwayService.get_or_fetch_journeys")
     def test_find_away_route_with_no_journeys(self, mock_get_journeys):

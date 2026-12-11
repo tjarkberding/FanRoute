@@ -1,10 +1,21 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
+from django.db.models import Q
 
 from football.models import Team, Match
 from transport.models import Station, Journey, Leg, Trip
+
+
+# Transitous station keys (see transport.services.station_identity), so that the
+# test data lines up with the stations a live journey search saves.
+DORTMUND_HBF = "de:05913:131"
+STUTTGART_HBF = "de:08111:6115"
+FRANKFURT_HBF = "de:06412:10"
+MUENCHEN_HBF = "de:09162:100"
+TEST_STOP_IDS = [DORTMUND_HBF, STUTTGART_HBF, FRANKFURT_HBF, MUENCHEN_HBF]
+TEST_TRAVEL_DATE = date(2025, 3, 15)
 
 
 class Command(BaseCommand):
@@ -38,14 +49,22 @@ class Command(BaseCommand):
 
         # Delete in reverse dependency order
         test_external_ids = [99901, 99902]
-        test_stop_ids = ["8000080", "8000096", "8000105", "8000261"]
         test_team_names = ["Bayern Munich", "Dortmund", "Stuttgart"]
 
         # Get test matches
         test_matches = Match.objects.filter(external_id__in=test_external_ids)
 
         test_trips = Trip.objects.filter(match__in=test_matches)
-        test_journeys = Journey.objects.filter(trips__in=test_trips).distinct()
+        # Real searches save the same stations, so pick Journeys by Trip or test date.
+        journey_ids = Journey.objects.filter(
+            Q(trips__in=test_trips)
+            | Q(
+                origin__stop_id__in=TEST_STOP_IDS,
+                destination__stop_id__in=TEST_STOP_IDS,
+                departure_time__date=TEST_TRAVEL_DATE,
+            )
+        ).values_list("pk", flat=True)
+        test_journeys = Journey.objects.filter(pk__in=list(journey_ids))
 
         # Delete legs, journeys, trips
         leg_count = Leg.objects.filter(journey__in=test_journeys).count()
@@ -63,8 +82,16 @@ class Command(BaseCommand):
         team_count = Team.objects.filter(name__in=test_team_names).count()
         Team.objects.filter(name__in=test_team_names).delete()
 
-        station_count = Station.objects.filter(stop_id__in=test_stop_ids).count()
-        Station.objects.filter(stop_id__in=test_stop_ids).delete()
+        # Deleting a Station cascades to its Journeys, so keep the ones still in use.
+        unused_stations = Station.objects.filter(
+            stop_id__in=TEST_STOP_IDS,
+            departures__isnull=True,
+            arrivals__isnull=True,
+            leg_departures__isnull=True,
+            leg_arrivals__isnull=True,
+        )
+        station_count = unused_stations.count()
+        unused_stations.delete()
 
         self.stdout.write(f"  Deleted {leg_count} Legs")
         self.stdout.write(f"  Deleted {journey_count} Journeys")
@@ -103,25 +130,25 @@ class Command(BaseCommand):
 
             # Create stations
             dortmund_hbf, created = Station.objects.get_or_create(
-                stop_id="8000080", defaults={"name": "Dortmund Hbf"}
+                stop_id=DORTMUND_HBF, defaults={"name": "Dortmund Hbf"}
             )
             if created:
                 self.stdout.write(f"  Created station: {dortmund_hbf.name}")
 
             stuttgart_hbf, created = Station.objects.get_or_create(
-                stop_id="8000096", defaults={"name": "Stuttgart Hbf"}
+                stop_id=STUTTGART_HBF, defaults={"name": "Stuttgart Hbf"}
             )
             if created:
                 self.stdout.write(f"  Created station: {stuttgart_hbf.name}")
 
             frankfurt_hbf, created = Station.objects.get_or_create(
-                stop_id="8000105", defaults={"name": "Frankfurt Hbf"}
+                stop_id=FRANKFURT_HBF, defaults={"name": "Frankfurt Hbf"}
             )
             if created:
                 self.stdout.write(f"  Created station: {frankfurt_hbf.name}")
 
             muenchen_hbf, created = Station.objects.get_or_create(
-                stop_id="8000261", defaults={"name": "München Hbf"}
+                stop_id=MUENCHEN_HBF, defaults={"name": "München Hbf"}
             )
             if created:
                 self.stdout.write(f"  Created station: {muenchen_hbf.name}")
