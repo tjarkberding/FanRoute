@@ -92,6 +92,29 @@ function App() {
           </div>
         </div>
       </main>
+
+      <footer className="border-t border-slate-200 bg-white">
+        <div className="mx-auto max-w-5xl px-4 py-4 text-sm text-slate-500">
+          Fahrplandaten:{" "}
+          <a
+            href="https://transitous.org/sources/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:text-slate-700"
+          >
+            Transitous
+          </a>
+          {" · Kartendaten © "}
+          <a
+            href="https://www.openstreetmap.org/copyright"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:text-slate-700"
+          >
+            OpenStreetMap-Mitwirkende
+          </a>
+        </div>
+      </footer>
     </div>
   );
 }

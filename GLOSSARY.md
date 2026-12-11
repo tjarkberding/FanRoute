@@ -9,7 +9,7 @@ One concrete train connection from an origin to a destination, made of one or mo
 _Avoid_: Route, connection
 
 **Leg**:
-A single ride on one train between two stations, as part of a **Journey**.
+A single ride on one vehicle (train, tram or bus) between two stops, as part of a **Journey**. Walking between stops is not a Leg.
 _Avoid_: Segment
 
 **Trip**:

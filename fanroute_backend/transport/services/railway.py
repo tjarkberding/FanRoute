@@ -11,7 +11,11 @@ from transport.services.station_identity import station_key
 from transport.services.station_lookup import best_match, city_query, with_umlauts
 
 TRANSIT_MODES = "RAIL,TRAM,BUS"
-USER_AGENT = "FanRoute (https://github.com/tjarkberding/FanRoute)"
+APP_NAME = "FanRoute"
+APP_VERSION = "0.1.0"
+APP_CONTACT = "https://github.com/tjarkberding/FanRoute"
+# Transitous requires app name, version and a contact on every request.
+USER_AGENT = f"{APP_NAME}/{APP_VERSION} (+{APP_CONTACT})"
 BERLIN_TIME = ZoneInfo("Europe/Berlin")
 # Geocoding is restricted to rail so that bus stops cannot outrank a main station.
 MAIN_STATION_MODES = "HIGHSPEED_RAIL,LONG_DISTANCE,REGIONAL_RAIL"
