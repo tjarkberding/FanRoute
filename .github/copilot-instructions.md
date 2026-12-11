@@ -56,6 +56,7 @@ This file contains concise, actionable guidance for AI coding agents working in 
 - CI (`.github/workflows/ci.yml`) runs backend tests, `makemigrations --check`, frontend lint and build, both smoke modes, and `scripts/check_glossary.py`.
 
 4) Project-specific conventions & patterns
+- When implementing an issue, follow `.agents/skills/implement/SKILL.md`.
 - **Service layer**: external-integration and business logic lives in `<app>/services/` as plain Python classes or functions; keep it out of views.
 - **Mapper pattern**: one class for HTTP fetching, a separate `mapper.py` class for ORM mapping. Follow this for new data sources.
 - **Tests**: mock `requests.get` to avoid live network calls. Integration tests that call real APIs are marked `@skip`.
