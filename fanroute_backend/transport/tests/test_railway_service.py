@@ -1,147 +1,63 @@
 from datetime import datetime, timezone
-from unittest.mock import patch, MagicMock, call
+from unittest.mock import patch
 
 from django.test import TestCase
 
-from transport.models import Journey, Station
+from transport.models import Journey
 from transport.services.railway import RailwayService
+from transport.tests.fake_transitous import (
+    FRANKFURT_HBF, MUNICH_HBF, FakeTransitous, itinerary,
+)
 
 
 # ---------------------------------------------------------------------------
 # Realistic fixture data
 # ---------------------------------------------------------------------------
 
-MOCK_LOCATIONS_RESPONSE = [
-    {"type": "station", "id": "8000105", "name": "Frankfurt(Main)Hbf"},
-    {"type": "stop", "id": "8000261", "name": "München Hbf"},
-    {"type": "poi", "id": "990001", "name": "Some Museum"},  # must be filtered
-    {"type": "address", "id": "990002", "name": "Some Street 1"},  # must be filtered
-]
-
 MOCK_JOURNEY_RESPONSE = {
-    "journeys": [
+    "itineraries": [
         {
             "legs": [
                 {
-                    "origin": {
-                        "id": "8000105",
+                    "from": {
+                        "stopId": "8000105",
                         "name": "Frankfurt(Main)Hbf",
                         "type": "station",
                     },
-                    "destination": {
-                        "id": "8000261",
+                    "to": {
+                        "stopId": "8000261",
                         "name": "München Hbf",
                         "type": "station",
                     },
-                    "departure": "2026-03-15T15:30:00+01:00",
-                    "arrival": "2026-03-15T19:45:00+01:00",
-                    "line": {"productName": "ICE", "fahrtNr": 1234},
+                    "startTime": "2026-03-15T15:30:00+01:00",
+                    "endTime": "2026-03-15T19:45:00+01:00",
+                    "mode": "HIGHSPEED_RAIL",
+                    "tripShortName": "ICE 1234",
                 }
             ]
         },
         {
             "legs": [
                 {
-                    "origin": {
-                        "id": "8000105",
+                    "from": {
+                        "stopId": "8000105",
                         "name": "Frankfurt(Main)Hbf",
                         "type": "station",
                     },
-                    "destination": {
-                        "id": "8000261",
+                    "to": {
+                        "stopId": "8000261",
                         "name": "München Hbf",
                         "type": "station",
                     },
-                    "departure": "2026-03-15T17:00:00+01:00",
-                    "arrival": "2026-03-15T21:10:00+01:00",
-                    "line": {"productName": "IC", "fahrtNr": 5678},
+                    "startTime": "2026-03-15T17:00:00+01:00",
+                    "endTime": "2026-03-15T21:10:00+01:00",
+                    "mode": "LONG_DISTANCE",
+                    "tripShortName": "IC 5678",
                 }
             ]
         },
     ]
 }
-
-
-MOCK_LOCATIONS_FRANKFURT = [
-    {"type": "station", "id": "8000105", "name": "Frankfurt(Main)Hbf"},
-]
-
-MOCK_LOCATIONS_MUNICH = [
-    {"type": "station", "id": "8000261", "name": "München Hbf"},
-]
-
-
-def _mock_journeys(**_kwargs):
-    mock = MagicMock()
-    mock.raise_for_status = lambda: None
-    mock.json.return_value = MOCK_JOURNEY_RESPONSE
-    return mock
-
-
-# ---------------------------------------------------------------------------
-# Tests for __lookup_station_ids  (accessed via name-mangling)
-# ---------------------------------------------------------------------------
-
-
-class LookupStationIdsTestCase(TestCase):
-    def setUp(self):
-        self.service = RailwayService()
-        # Access the name-mangled private method
-        self._lookup = self.service._RailwayService__lookup_station_ids
-
-    def test_lookup_returns_name_and_id(self):
-        with patch("transport.services.railway.requests.get") as mock_get:
-            mock_get.return_value = MagicMock(
-                raise_for_status=lambda: None,
-                json=lambda: MOCK_LOCATIONS_RESPONSE,
-            )
-            results = self._lookup("Frankfurt", limit=5)
-
-        self.assertIsInstance(results, list)
-        self.assertTrue(all("name" in r and "id" in r for r in results))
-
-    def test_lookup_filters_out_poi_and_address(self):
-        with patch("transport.services.railway.requests.get") as mock_get:
-            mock_get.return_value = MagicMock(
-                raise_for_status=lambda: None,
-                json=lambda: MOCK_LOCATIONS_RESPONSE,
-            )
-            results = self._lookup("Frankfurt", limit=5)
-
-        returned_ids = {r["id"] for r in results}
-        self.assertNotIn("990001", returned_ids)  # poi
-        self.assertNotIn("990002", returned_ids)  # address
-        self.assertEqual(len(results), 2)  # only the two stop/station entries
-
-    def test_lookup_respects_limit_param(self):
-        with patch("transport.services.railway.requests.get") as mock_get:
-            mock_get.return_value = MagicMock(
-                raise_for_status=lambda: None,
-                json=lambda: MOCK_LOCATIONS_RESPONSE,
-            )
-            self._lookup("Frankfurt", limit=3)
-
-            _, kwargs = mock_get.call_args
-            self.assertEqual(kwargs["params"]["results"], 3)
-
-    def test_lookup_handles_empty_response(self):
-        with patch("transport.services.railway.requests.get") as mock_get:
-            mock_get.return_value = MagicMock(
-                raise_for_status=lambda: None,
-                json=lambda: [],
-            )
-            results = self._lookup("Nowhere", limit=5)
-
-        self.assertEqual(results, [])
-
-    def test_lookup_propagates_api_error(self):
-        with patch("transport.services.railway.requests.get") as mock_get:
-            mock_get.return_value.raise_for_status.side_effect = Exception(
-                "500 Server Error"
-            )
-
-            with self.assertRaises(Exception):
-                self._lookup("Frankfurt", limit=1)
 
 
 # ---------------------------------------------------------------------------
@@ -154,28 +70,8 @@ class GetJourneysTestCase(TestCase):
         self.service = RailwayService()
 
     def _patch_lookup(self, mock_get):
-        """Configure mock_get to handle both /locations and /journeys calls.
-
-        The first /locations call (origin) returns Frankfurt, the second
-        (destination) returns Munich, so params["from"] and params["to"] are
-        distinct and realistic.
-        """
-        location_call_count = [0]
-
-        def side_effect(url, params=None, **kwargs):
-            m = MagicMock()
-            m.raise_for_status = lambda: None
-            if "/locations" in url:
-                location_call_count[0] += 1
-                if location_call_count[0] == 1:
-                    m.json.return_value = MOCK_LOCATIONS_FRANKFURT
-                else:
-                    m.json.return_value = MOCK_LOCATIONS_MUNICH
-            else:
-                m.json.return_value = MOCK_JOURNEY_RESPONSE
-            return m
-
-        mock_get.side_effect = side_effect
+        """Answer both /v1/geocode and /v6/plan from the fake API."""
+        mock_get.side_effect = FakeTransitous(MOCK_JOURNEY_RESPONSE["itineraries"])
 
     def test_get_journeys_with_departure_time(self):
         departure = datetime(2026, 3, 15, 15, 0, tzinfo=timezone.utc)
@@ -185,12 +81,12 @@ class GetJourneysTestCase(TestCase):
                 "Frankfurt", "München", departure_time=departure
             )
 
-        # Find the /journeys call and inspect its params
+        # Find the /v6/plan call and inspect its params
         journeys_call = next(
-            c for c in mock_get.call_args_list if "/journeys" in c.args[0]
+            c for c in mock_get.call_args_list if "/v6/plan" in c.args[0]
         )
-        self.assertIn("departure", journeys_call.kwargs["params"])
-        self.assertNotIn("arrival", journeys_call.kwargs["params"])
+        self.assertEqual(journeys_call.kwargs["params"]["time"], departure.isoformat())
+        self.assertEqual(journeys_call.kwargs["params"]["arriveBy"], "false")
         self.assertIsInstance(result, list)
 
     def test_get_journeys_with_arrival_time(self):
@@ -202,10 +98,10 @@ class GetJourneysTestCase(TestCase):
             )
 
         journeys_call = next(
-            c for c in mock_get.call_args_list if "/journeys" in c.args[0]
+            c for c in mock_get.call_args_list if "/v6/plan" in c.args[0]
         )
-        self.assertIn("arrival", journeys_call.kwargs["params"])
-        self.assertNotIn("departure", journeys_call.kwargs["params"])
+        self.assertEqual(journeys_call.kwargs["params"]["time"], arrival.isoformat())
+        self.assertEqual(journeys_call.kwargs["params"]["arriveBy"], "true")
 
     def test_get_journeys_defaults_to_now_when_no_time_given(self):
         fixed_now = datetime(2026, 3, 15, 12, 0, 0)
@@ -216,12 +112,37 @@ class GetJourneysTestCase(TestCase):
                 self.service.get_journeys("Frankfurt", "München")
 
         journeys_call = next(
-            c for c in mock_get.call_args_list if "/journeys" in c.args[0]
+            c for c in mock_get.call_args_list if "/v6/plan" in c.args[0]
         )
-        self.assertIn("departure", journeys_call.kwargs["params"])
+        self.assertEqual(journeys_call.kwargs["params"]["arriveBy"], "false")
         self.assertEqual(
-            journeys_call.kwargs["params"]["departure"],
-            fixed_now.isoformat(),
+            journeys_call.kwargs["params"]["time"],
+            "2026-03-15T12:00:00+01:00",
+        )
+
+    def test_naive_times_use_berlin_timezone_and_aware_times_are_preserved(self):
+        for value, expected in (
+            (datetime(2026, 3, 28, 14), "2026-03-28T14:00:00+01:00"),
+            (datetime(2026, 7, 28, 14), "2026-07-28T14:00:00+02:00"),
+            (datetime(2026, 7, 28, 14, tzinfo=timezone.utc), "2026-07-28T14:00:00+00:00"),
+        ):
+            with (
+                self.subTest(value=value),
+                patch("transport.services.railway.requests.get") as mock_get,
+            ):
+                self._patch_lookup(mock_get)
+                self.service.get_journeys("Frankfurt", "München", departure_time=value)
+                self.assertEqual(mock_get.call_args.kwargs["params"]["time"], expected)
+
+    def test_times_are_sent_without_microseconds(self):
+        # Transitous silently answers for another day when given microseconds.
+        with patch("transport.services.railway.requests.get") as mock_get:
+            self._patch_lookup(mock_get)
+            self.service.get_journeys(
+                "Frankfurt", "München", departure_time=datetime(2026, 3, 15, 12, 0, 30, 428279)
+            )
+        self.assertEqual(
+            mock_get.call_args.kwargs["params"]["time"], "2026-03-15T12:00:30+01:00"
         )
 
     def test_get_journeys_uses_station_ids_in_params(self):
@@ -230,11 +151,11 @@ class GetJourneysTestCase(TestCase):
             self.service.get_journeys("Frankfurt", "München")
 
         journeys_call = next(
-            c for c in mock_get.call_args_list if "/journeys" in c.args[0]
+            c for c in mock_get.call_args_list if "/v6/plan" in c.args[0]
         )
         params = journeys_call.kwargs["params"]
-        self.assertEqual(params["from"], "8000105")
-        self.assertEqual(params["to"], "8000261")
+        self.assertEqual(params["fromPlace"], FRANKFURT_HBF["id"])
+        self.assertEqual(params["toPlace"], MUNICH_HBF["id"])
 
     def test_get_journeys_constructs_correct_url(self):
         with patch("transport.services.railway.requests.get") as mock_get:
@@ -242,9 +163,15 @@ class GetJourneysTestCase(TestCase):
             self.service.get_journeys("Frankfurt", "München")
 
         journeys_call = next(
-            c for c in mock_get.call_args_list if "/journeys" in c.args[0]
+            c for c in mock_get.call_args_list if "/v6/plan" in c.args[0]
         )
-        self.assertEqual(journeys_call.args[0], "https://v6.db.transport.rest/journeys")
+        self.assertEqual(journeys_call.args[0], "https://api.transitous.org/api/v6/plan")
+        params = journeys_call.kwargs["params"]
+        self.assertEqual(params["transitModes"], "RAIL,TRAM,BUS")
+        self.assertNotIn("COACH", params["transitModes"])
+        self.assertNotIn("maxTransfers", params)
+        self.assertEqual(params["detailedLegs"], "false")
+        self.assertIn("User-Agent", journeys_call.kwargs["headers"])
 
     def test_get_journeys_respects_results_param(self):
         with patch("transport.services.railway.requests.get") as mock_get:
@@ -252,22 +179,33 @@ class GetJourneysTestCase(TestCase):
             self.service.get_journeys("Frankfurt", "München", results=3)
 
         journeys_call = next(
-            c for c in mock_get.call_args_list if "/journeys" in c.args[0]
+            c for c in mock_get.call_args_list if "/v6/plan" in c.args[0]
         )
-        self.assertEqual(journeys_call.kwargs["params"]["results"], 3)
+        self.assertEqual(journeys_call.kwargs["params"]["numItineraries"], 3)
+
+    def test_missing_stop_returns_no_journeys(self):
+        with patch("transport.services.railway.requests.get") as mock_get:
+            mock_get.return_value.json.return_value = []
+            self.assertEqual(self.service.get_journeys("Nowhere", "München"), [])
+        self.assertTrue(all("/v1/geocode" in c.args[0] for c in mock_get.call_args_list))
 
     def test_get_journeys_propagates_api_error(self):
+        api = FakeTransitous()
+
         def side_effect(url, params=None, **kwargs):
-            m = MagicMock()
-            if "/locations" in url:
-                m.raise_for_status = lambda: None
-                m.json.return_value = MOCK_LOCATIONS_RESPONSE
-            else:
-                m.raise_for_status.side_effect = Exception("503 Service Unavailable")
-            return m
+            response = api(url, params, **kwargs)
+            if "/v6/plan" in url:
+                response.raise_for_status.side_effect = Exception("503 Service Unavailable")
+            return response
 
         with patch("transport.services.railway.requests.get", side_effect=side_effect):
-            with self.assertRaises(Exception):
+            with self.assertRaisesMessage(Exception, "503"):
+                self.service.get_journeys("Frankfurt", "München")
+
+    def test_get_journeys_propagates_lookup_error(self):
+        with patch("transport.services.railway.requests.get") as mock_get:
+            mock_get.return_value.raise_for_status.side_effect = Exception("500 Server Error")
+            with self.assertRaisesMessage(Exception, "500"):
                 self.service.get_journeys("Frankfurt", "München")
 
     def test_get_journeys_extracts_journeys_key_from_response(self):
@@ -276,17 +214,16 @@ class GetJourneysTestCase(TestCase):
             result = self.service.get_journeys("Frankfurt", "München")
 
         self.assertEqual(len(result), 2)
-        self.assertEqual(result, MOCK_JOURNEY_RESPONSE["journeys"])
+        self.assertEqual(result, MOCK_JOURNEY_RESPONSE["itineraries"])
 
     def test_get_journeys_returns_empty_list_when_key_missing(self):
+        api = FakeTransitous()
+
         def side_effect(url, params=None, **kwargs):
-            m = MagicMock()
-            m.raise_for_status = lambda: None
-            if "/locations" in url:
-                m.json.return_value = MOCK_LOCATIONS_RESPONSE
-            else:
-                m.json.return_value = {}  # no "journeys" key
-            return m
+            response = api(url, params, **kwargs)
+            if "/v6/plan" in url:
+                response.json.return_value = {}
+            return response
 
         with patch("transport.services.railway.requests.get", side_effect=side_effect):
             result = self.service.get_journeys("Frankfurt", "München")
@@ -303,62 +240,18 @@ class GetAndSaveJourneysTestCase(TestCase):
     def setUp(self):
         self.service = RailwayService()
 
-    def test_get_and_save_delegates_to_get_journeys_and_mapper(self):
-        mock_api_data = MOCK_JOURNEY_RESPONSE["journeys"]
-
-        with (
-            patch.object(
-                self.service, "get_journeys", return_value=mock_api_data
-            ) as mock_gj,
-            patch.object(
-                self.service.mapper, "create_journeys", return_value=[]
-            ) as mock_cj,
-        ):
-            self.service.get_and_save_journeys("Frankfurt", "München")
-
-        mock_gj.assert_called_once_with("Frankfurt", "München", None, None, 5)
-        mock_cj.assert_called_once_with(mock_api_data)
-
-    def test_get_and_save_returns_journey_objects(self):
-        origin = Station.objects.create(ibnr="8000105", name="Frankfurt(Main)Hbf")
-        destination = Station.objects.create(ibnr="8000261", name="München Hbf")
-        fake_journey = Journey.objects.create(
-            origin=origin,
-            destination=destination,
-            departure_time=datetime(2026, 3, 15, 15, 30, tzinfo=timezone.utc),
-            arrival_time=datetime(2026, 3, 15, 19, 45, tzinfo=timezone.utc),
-        )
-
-        with (
-            patch.object(self.service, "get_journeys", return_value=[]),
-            patch.object(
-                self.service.mapper, "create_journeys", return_value=[fake_journey]
-            ),
-        ):
+    def test_get_and_save_returns_saved_journeys(self):
+        api = FakeTransitous(MOCK_JOURNEY_RESPONSE["itineraries"])
+        with patch("transport.services.railway.requests.get", side_effect=api):
             result = self.service.get_and_save_journeys("Frankfurt", "München")
 
-        self.assertIsInstance(result, list)
-        self.assertIsInstance(result[0], Journey)
+        self.assertEqual({j.pk for j in result}, set(Journey.objects.values_list("pk", flat=True)))
+        self.assertEqual(len(result), 2)
 
 
 # ---------------------------------------------------------------------------
 # Tests for get_or_fetch_journeys
 # ---------------------------------------------------------------------------
-
-
-def _make_db_journey(origin_ibnr, dest_ibnr, arrival: datetime) -> Journey:
-    origin, _ = Station.objects.get_or_create(
-        ibnr=origin_ibnr, defaults={"name": f"Station {origin_ibnr}"}
-    )
-    destination, _ = Station.objects.get_or_create(
-        ibnr=dest_ibnr, defaults={"name": f"Station {dest_ibnr}"}
-    )
-    return Journey.objects.create(
-        origin=origin,
-        destination=destination,
-        departure_time=datetime(2026, 3, 15, 10, 0, tzinfo=timezone.utc),
-        arrival_time=arrival,
-    )
 
 
 class GetOrFetchJourneysTestCase(TestCase):
@@ -367,402 +260,45 @@ class GetOrFetchJourneysTestCase(TestCase):
         self.earliest = datetime(2026, 3, 15, 14, 0, tzinfo=timezone.utc)
         self.latest = datetime(2026, 3, 15, 22, 0, tzinfo=timezone.utc)
 
-    def test_uses_existing_journeys_when_cache_is_sufficient(self):
-        # Create 5 matching journeys in the DB
-        for hour in range(15, 20):
-            _make_db_journey(
-                "8000105",
-                "8000261",
-                datetime(2026, 3, 15, hour, 0, tzinfo=timezone.utc),
-            )
+    def search(self, api, **kwargs):
+        window = {"earliest_time": self.earliest, "latest_time": self.latest, **kwargs}
+        with patch("transport.services.railway.requests.get", side_effect=api):
+            return self.service.get_or_fetch_journeys("Frankfurt", "München", **window)
 
-        with patch.object(self.service, "get_and_save_journeys") as mock_save:
-            result = self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,
-                self.latest,
-                max_results=3,
-            )
+    def api_with_arrivals(self, *hours):
+        return FakeTransitous([
+            itinerary("2026-03-15T10:00:00Z", f"2026-03-15T{hour:02}:00:00Z") for hour in hours
+        ])
 
-        mock_save.assert_not_called()
-        self.assertEqual(len(result), 3)
+    def test_filters_by_arrival_window_and_orders_latest_first(self):
+        api = self.api_with_arrivals(13, 15, 18, 17, 23)
+        result = self.search(api, max_results=5)
+        self.assertEqual([j.arrival_time.hour for j in result], [18, 17, 15])
 
-    def test_calls_api_when_db_is_empty(self):
-        with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
-        ) as mock_save:
-            self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,
-                self.latest,
-                max_results=3,
-            )
+    def test_departure_mode_filters_by_departure_time(self):
+        api = FakeTransitous([
+            itinerary("2026-03-15T12:00:00Z", "2026-03-15T16:00:00Z"),
+            itinerary("2026-03-15T16:00:00Z", "2026-03-15T23:00:00Z"),
+        ])
+        result = self.search(api, mode="departure")
+        self.assertEqual([j.departure_time.hour for j in result], [16])
+        params = api.params_for("/v6/plan")[0]
+        self.assertEqual((params["time"], params["arriveBy"]), (self.earliest.isoformat(), "false"))
 
-        mock_save.assert_called_once()
-        self.assertEqual(mock_save.call_args.kwargs["results"], 3)
+    def test_arrival_mode_asks_for_the_latest_arrival(self):
+        api = self.api_with_arrivals(17)
+        self.search(api, max_results=2)
+        params = api.params_for("/v6/plan")[0]
+        self.assertEqual((params["time"], params["arriveBy"]), (self.latest.isoformat(), "true"))
+        self.assertEqual(params["numItineraries"], 2)
 
-    def test_calls_api_for_only_the_missing_count(self):
-        # Pre-populate 1 matching journey; need 3 → should fetch 2
-        _make_db_journey(
-            "8000105",
-            "8000261",
-            datetime(2026, 3, 15, 16, 0, tzinfo=timezone.utc),
+    def test_naive_window_uses_berlin_time(self):
+        api = self.api_with_arrivals(13)
+        result = self.search(
+            api, earliest_time=datetime(2026, 3, 15, 14), latest_time=datetime(2026, 3, 15, 15)
         )
-
-        with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
-        ) as mock_save:
-            self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,
-                self.latest,
-                max_results=3,
-            )
-
-        mock_save.assert_called_once()
-        # get_or_fetch_journeys calls get_and_save_journeys with keyword args
-        self.assertEqual(mock_save.call_args.kwargs["results"], 2)
-
-    def test_filters_journeys_outside_time_window(self):
-        # Outside window
-        _make_db_journey(
-            "8000105", "8000261", datetime(2026, 3, 15, 8, 0, tzinfo=timezone.utc)
-        )
-        # Inside window
-        _make_db_journey(
-            "8000105", "8000261", datetime(2026, 3, 15, 17, 0, tzinfo=timezone.utc)
-        )
-
-        with patch.object(self.service, "get_and_save_journeys", return_value=[]):
-            result = self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,
-                self.latest,
-                max_results=5,
-            )
-
         self.assertEqual(len(result), 1)
-        self.assertEqual(result[0].arrival_time.hour, 17)
 
-    def test_filters_by_origin_and_destination(self):
-        # Matching route
-        _make_db_journey(
-            "8000105", "8000261", datetime(2026, 3, 15, 17, 0, tzinfo=timezone.utc)
-        )
-        # Different route
-        _make_db_journey(
-            "9999999", "8888888", datetime(2026, 3, 15, 17, 0, tzinfo=timezone.utc)
-        )
-
-        with patch.object(self.service, "get_and_save_journeys", return_value=[]):
-            result = self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,
-                self.latest,
-                max_results=5,
-            )
-
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0].origin.ibnr, "8000105")
-
-    def test_orders_results_by_arrival_time_descending(self):
-        for hour in [15, 18, 17, 16]:
-            _make_db_journey(
-                "8000105",
-                "8000261",
-                datetime(2026, 3, 15, hour, 0, tzinfo=timezone.utc),
-            )
-
-        with patch.object(self.service, "get_and_save_journeys", return_value=[]):
-            result = self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,
-                self.latest,
-                max_results=4,
-            )
-
-        arrival_hours = [j.arrival_time.hour for j in result]
-        self.assertEqual(arrival_hours, sorted(arrival_hours, reverse=True))
-
-    def test_mode_departure_filters_by_departure_time(self):
-        """When mode='departure', journeys are filtered by departure_time within the window"""
-        # Create journeys with different departure times
-        for hour in [15, 16, 17, 18]:
-            journey = _make_db_journey(
-                "8000105",
-                "8000261",
-                datetime(2026, 3, 15, hour + 3, 0, tzinfo=timezone.utc),  # arrival
-            )
-            # Update departure time
-            journey.departure_time = datetime(2026, 3, 15, hour, 0, tzinfo=timezone.utc)
-            journey.save()
-
-        with patch.object(self.service, "get_and_save_journeys", return_value=[]):
-            result = self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,  # 14:00
-                self.latest,  # 22:00
-                mode="departure",
-                max_results=5,
-            )
-
-        # Should return journeys with departure between 14:00 and 22:00
-        self.assertEqual(len(result), 4)
-        departure_hours = [j.departure_time.hour for j in result]
-        self.assertTrue(all(14 <= h <= 22 for h in departure_hours))
-
-    def test_mode_arrival_filters_by_arrival_time(self):
-        """When mode='arrival' (default), journeys are filtered by arrival_time"""
-        # Create journeys with arrivals outside and inside the window
-        _make_db_journey(
-            "8000105", "8000261", datetime(2026, 3, 15, 13, 0, tzinfo=timezone.utc)
-        )  # Outside (before)
-        _make_db_journey(
-            "8000105", "8000261", datetime(2026, 3, 15, 17, 0, tzinfo=timezone.utc)
-        )  # Inside
-        _make_db_journey(
-            "8000105", "8000261", datetime(2026, 3, 15, 23, 0, tzinfo=timezone.utc)
-        )  # Outside (after)
-
-        with patch.object(self.service, "get_and_save_journeys", return_value=[]):
-            result = self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,  # 14:00
-                self.latest,  # 22:00
-                mode="arrival",
-                max_results=5,
-            )
-
-        # Should only return journey with arrival between 14:00 and 22:00
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0].arrival_time.hour, 17)
-
-    def test_force_refresh_skips_db_cache(self):
-        """When force_refresh=True, API is called even if DB has enough journeys"""
-        # Pre-populate DB with 5 journeys (more than max_results=3)
-        for hour in range(15, 20):
-            _make_db_journey(
-                "8000105",
-                "8000261",
-                datetime(2026, 3, 15, hour, 0, tzinfo=timezone.utc),
-            )
-
-        with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
-        ) as mock_save:
-            result = self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,
-                self.latest,
-                max_results=3,
-                force_refresh=True,
-            )
-
-        # API should be called despite DB having enough journeys
-        mock_save.assert_called_once()
-        self.assertEqual(mock_save.call_args.kwargs["results"], 3)
-
-    def test_force_refresh_false_uses_cache(self):
-        """When force_refresh=False (default), uses DB journeys if sufficient"""
-        # Pre-populate DB with enough journeys
-        for hour in range(15, 20):
-            _make_db_journey(
-                "8000105",
-                "8000261",
-                datetime(2026, 3, 15, hour, 0, tzinfo=timezone.utc),
-            )
-
-        with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
-        ) as mock_save:
-            result = self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,
-                self.latest,
-                max_results=3,
-                force_refresh=False,
-            )
-
-        # API should NOT be called since DB has enough journeys
-        mock_save.assert_not_called()
-        self.assertEqual(len(result), 3)
-
-    def test_mode_departure_passes_departure_time_to_api(self):
-        """Verify API call uses departure_time param when mode='departure'"""
-        with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
-        ) as mock_save:
-            self.service.get_or_fetch_journeys(
-                "Frankfurt",
-                "München",
-                self.earliest,
-                self.latest,
-                mode="departure",
-                max_results=3,
-            )
-
-        # Verify the API call was made with departure_time
-        mock_save.assert_called_once()
-        call_kwargs = mock_save.call_args.kwargs
-        self.assertIn("departure_time", call_kwargs)
-        self.assertEqual(call_kwargs["departure_time"], self.earliest)
-        self.assertNotIn("arrival_time", call_kwargs)
-
-    def test_mode_departure_filters_by_departure_time(self):
-        """When mode='departure', journeys are filtered by departure_time within the window"""
-        # Create journeys with departure times in and out of window
-        origin, _ = Station.objects.get_or_create(
-            ibnr="8000105", defaults={"name": "Station 8000105"}
-        )
-        destination, _ = Station.objects.get_or_create(
-            ibnr="8000261", defaults={"name": "Station 8000261"}
-        )
-
-        # Inside window: departure at 16:00
-        journey_in = Journey.objects.create(
-            origin=origin,
-            destination=destination,
-            departure_time=datetime(2026, 3, 15, 16, 0, tzinfo=timezone.utc),
-            arrival_time=datetime(2026, 3, 15, 20, 0, tzinfo=timezone.utc),
-        )
-
-        # Outside window: departure at 12:00 (too early)
-        Journey.objects.create(
-            origin=origin,
-            destination=destination,
-            departure_time=datetime(2026, 3, 15, 12, 0, tzinfo=timezone.utc),
-            arrival_time=datetime(2026, 3, 15, 16, 0, tzinfo=timezone.utc),
-        )
-
-        with patch.object(self.service, "get_and_save_journeys", return_value=[]):
-            result = self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,
-                self.latest,
-                mode="departure",
-                max_results=5,
-            )
-
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0].id, journey_in.id)
-
-    def test_mode_arrival_filters_by_arrival_time(self):
-        """When mode='arrival' (default), journeys are filtered by arrival_time"""
-        origin, _ = Station.objects.get_or_create(
-            ibnr="8000105", defaults={"name": "Station 8000105"}
-        )
-        destination, _ = Station.objects.get_or_create(
-            ibnr="8000261", defaults={"name": "Station 8000261"}
-        )
-
-        # Inside window: arrival at 17:00
-        journey_in = Journey.objects.create(
-            origin=origin,
-            destination=destination,
-            departure_time=datetime(2026, 3, 15, 13, 0, tzinfo=timezone.utc),
-            arrival_time=datetime(2026, 3, 15, 17, 0, tzinfo=timezone.utc),
-        )
-
-        # Outside window: arrival at 23:00 (too late)
-        Journey.objects.create(
-            origin=origin,
-            destination=destination,
-            departure_time=datetime(2026, 3, 15, 19, 0, tzinfo=timezone.utc),
-            arrival_time=datetime(2026, 3, 15, 23, 0, tzinfo=timezone.utc),
-        )
-
-        with patch.object(self.service, "get_and_save_journeys", return_value=[]):
-            result = self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,
-                self.latest,
-                mode="arrival",
-                max_results=5,
-            )
-
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0].id, journey_in.id)
-
-    def test_force_refresh_skips_db_cache(self):
-        """When force_refresh=True, API is called even if DB has enough journeys"""
-        # Pre-populate 5 matching journeys
-        for hour in range(15, 20):
-            _make_db_journey(
-                "8000105",
-                "8000261",
-                datetime(2026, 3, 15, hour, 0, tzinfo=timezone.utc),
-            )
-
-        with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
-        ) as mock_save:
-            self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,
-                self.latest,
-                max_results=3,
-                force_refresh=True,
-            )
-
-        # API should be called even though DB has 5 journeys
-        mock_save.assert_called_once()
-        self.assertEqual(mock_save.call_args.kwargs["results"], 3)
-
-    def test_force_refresh_false_uses_cache(self):
-        """When force_refresh=False (default), uses DB journeys if sufficient"""
-        # Pre-populate 5 matching journeys
-        for hour in range(15, 20):
-            _make_db_journey(
-                "8000105",
-                "8000261",
-                datetime(2026, 3, 15, hour, 0, tzinfo=timezone.utc),
-            )
-
-        with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
-        ) as mock_save:
-            result = self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,
-                self.latest,
-                max_results=3,
-                force_refresh=False,
-            )
-
-        # API should NOT be called since DB has enough
-        mock_save.assert_not_called()
-        self.assertEqual(len(result), 3)
-
-    def test_mode_departure_passes_departure_time_to_api(self):
-        """Verify API call uses departure_time param when mode='departure'"""
-        with patch.object(
-            self.service, "get_and_save_journeys", return_value=[]
-        ) as mock_save:
-            self.service.get_or_fetch_journeys(
-                "Station 8000105",
-                "Station 8000261",
-                self.earliest,
-                self.latest,
-                mode="departure",
-                max_results=3,
-            )
-
-        mock_save.assert_called_once()
-        call_kwargs = mock_save.call_args.kwargs
-        self.assertIn("departure_time", call_kwargs)
-        self.assertEqual(call_kwargs["departure_time"], self.earliest)
-        self.assertNotIn("arrival_time", call_kwargs)
+    def test_unknown_mode_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.search(FakeTransitous(), mode="departing")

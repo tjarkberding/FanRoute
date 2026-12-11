@@ -13,10 +13,10 @@ from transport.models import Station, Journey, Leg, Trip
 
 class FindEncounterStretchesTestCase(TestCase):
     def setUp(self):
-        self.station_a = Station.objects.create(name="Station A", ibnr="8000001")
-        self.station_b = Station.objects.create(name="Station B", ibnr="8000002")
-        self.station_c = Station.objects.create(name="Station C", ibnr="8000003")
-        self.station_d = Station.objects.create(name="Station D", ibnr="8000004")
+        self.station_a = Station.objects.create(name="Station A", stop_id="8000001")
+        self.station_b = Station.objects.create(name="Station B", stop_id="8000002")
+        self.station_c = Station.objects.create(name="Station C", stop_id="8000003")
+        self.station_d = Station.objects.create(name="Station D", stop_id="8000004")
 
         self.journey_1 = Journey.objects.create(
             origin=self.station_a,
@@ -211,8 +211,8 @@ class FindEncounterStretchesTestCase(TestCase):
 
 class FindEncountersForAwayTripTestCase(TestCase):
     def setUp(self):
-        self.station_a = Station.objects.create(name="Station A", ibnr="8000001")
-        self.station_b = Station.objects.create(name="Station B", ibnr="8000002")
+        self.station_a = Station.objects.create(name="Station A", stop_id="8000001")
+        self.station_b = Station.objects.create(name="Station B", stop_id="8000002")
 
         self.home_team = Team.objects.create(name="Bayern Munich", hometown="München")
         self.away_team_1 = Team.objects.create(name="Dortmund", hometown="Dortmund")
@@ -352,8 +352,8 @@ class FindEncountersForTripTestCase(TestCase):
     """Tests for the new find_encounters_for_trip function that works with USER trips"""
 
     def setUp(self):
-        self.station_a = Station.objects.create(name="Station A", ibnr="8000001")
-        self.station_b = Station.objects.create(name="Station B", ibnr="8000002")
+        self.station_a = Station.objects.create(name="Station A", stop_id="8000001")
+        self.station_b = Station.objects.create(name="Station B", stop_id="8000002")
 
         self.home_team = Team.objects.create(name="Bayern Munich", hometown="München")
         self.away_team_1 = Team.objects.create(name="Dortmund", hometown="Dortmund")

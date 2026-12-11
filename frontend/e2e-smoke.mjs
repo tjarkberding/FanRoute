@@ -31,7 +31,7 @@ const encounter = {
   other_trip: { id: 20, trip_type: "AWAY", team_name: "Stuttgart", origin: "Frankfurt", destination: "Stuttgart" },
   legs: [sharedLeg], journey_ids: [10, 11],
   fan_options: [
-    { id: 30, departure_time: firstLeg.departure_time, legs: [{ ...firstLeg, id: 31 }, { ...sharedLeg, id: 35, departure_time: "2026-10-10T09:10:00.000001+02:00" }, { ...sharedLeg, id: 32 }], includes_stretch: true },
+    { id: 30, departure_time: firstLeg.departure_time, legs: [{ ...firstLeg, id: 31 }, { ...sharedLeg, id: 35, departure_time: "2026-10-10T09:10:00.000001+02:00" }, { ...sharedLeg, id: 38, train_type: "IC" }, { ...sharedLeg, id: 32 }], includes_stretch: true },
     { id: 33, departure_time: otherLeg.departure_time, legs: [{ ...otherLeg, id: 34 }], includes_stretch: false },
     { id: 36, departure_time: earlierLeg.departure_time, legs: [earlierLeg, { ...sharedLeg, id: 37 }], includes_stretch: true },
   ],
@@ -67,7 +67,8 @@ try {
     assert.match(await details.locator("p").allInnerTexts().then((items) => items.join("|")), /07:00.*08:00.*11:00/);
     const optionLegs = details.locator(".space-y-2").nth(1).locator(":scope > div");
     assert.equal(await optionLegs.nth(1).getByText("Gemeinsame Strecke", { exact: true }).count(), 0);
-    assert.equal(await optionLegs.nth(2).getByText("Gemeinsame Strecke", { exact: true }).count(), 1);
+    assert.equal(await optionLegs.nth(2).getByText("Gemeinsame Strecke", { exact: true }).count(), 0);
+    assert.equal(await optionLegs.nth(3).getByText("Gemeinsame Strecke", { exact: true }).count(), 1);
 
     await page.getByRole("button", { name: /Frankfurt → München/ }).first().click();
     await page.getByRole("heading", { name: "Fans von Stuttgart" }).waitFor();

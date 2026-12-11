@@ -12,8 +12,8 @@ class EncounterEndpointTests(TestCase):
     def setUp(self):
         self.client = APIClient()
         self.departure = datetime(2025, 3, 15, 10, 0, tzinfo=timezone.utc)
-        self.origin = Station.objects.create(name="Berlin Hbf", ibnr="8000001")
-        self.destination = Station.objects.create(name="Hamburg Hbf", ibnr="8000002")
+        self.origin = Station.objects.create(name="Berlin Hbf", stop_id="8000001")
+        self.destination = Station.objects.create(name="Hamburg Hbf", stop_id="8000002")
         self.user_trip = Trip.objects.create(
             trip_type=Trip.TripType.USER,
             origin="Berlin",
@@ -117,7 +117,7 @@ class EncounterEndpointTests(TestCase):
         other_user_journey, other_user_leg = self.make_journey("123")
         other_user_leg.sequence = 2
         other_user_leg.save(update_fields=["sequence"])
-        prior_station = Station.objects.create(name="Potsdam", ibnr="8000003")
+        prior_station = Station.objects.create(name="Potsdam", stop_id="8000003")
         other_user_journey.origin = prior_station
         other_user_journey.departure_time = self.departure - timedelta(hours=1)
         other_user_journey.save(update_fields=["origin", "departure_time"])

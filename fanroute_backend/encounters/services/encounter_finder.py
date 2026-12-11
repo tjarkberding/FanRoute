@@ -5,17 +5,6 @@ from django.db.models import Prefetch
 from transport.models import Journey, Leg, Trip
 
 
-def _leg_key(leg: Leg) -> tuple:
-    """Use exactly the fields compared by Leg.matches."""
-    return (
-        leg.origin_id,
-        leg.destination_id,
-        leg.departure_time,
-        leg.arrival_time,
-        leg.train_number,
-    )
-
-
 def _stretches(legs_a: list[Leg], legs_b: list[Leg]) -> list[list[tuple[Leg, Leg]]]:
     """Find every maximal contiguous shared stretch, including overlapping alignments."""
     stretches = []
@@ -55,7 +44,7 @@ def _distinct_options(trip: Trip) -> list[tuple[Journey, list[Leg], tuple]]:
         legs = list(journey.legs.all())
         if not legs:
             continue
-        signature = tuple(_leg_key(leg) for leg in legs)
+        signature = tuple(leg.identity for leg in legs)
         if signature not in seen:
             seen.add(signature)
             options.append((journey, legs, signature))
@@ -114,7 +103,7 @@ def find_encounters_for_trip(trip_id: int) -> list[dict]:
         for _, user_legs, _ in user_options:
             for _, fan_legs, _ in fan_options:
                 for stretch in _stretches(user_legs, fan_legs):
-                    stretches.add(tuple(_leg_key(pair[0]) for pair in stretch))
+                    stretches.add(tuple(pair[0].identity for pair in stretch))
 
         # Closing under intersection also finds overlap shared by three or more
         # options, even when it is not itself a pairwise maximal stretch.
