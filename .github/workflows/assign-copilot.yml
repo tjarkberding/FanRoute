@@ -21,5 +21,11 @@ jobs:
           REPO: ${{ github.repository }}
           ISSUE: ${{ github.event.issue.number }}
         run: |
+          # Blockiert (native Issue-Abhängigkeit): nicht zuweisen.
+          blockers=$(gh api "repos/$REPO/issues/$ISSUE" --jq '.issue_dependencies_summary.blocked_by // 0')
+          if [ "$blockers" -gt 0 ]; then
+            gh issue comment "$ISSUE" --repo "$REPO" --body "Not assigned to Copilot: $blockers open blocker(s). Remove and re-add \`ready-for-agent\` once they are closed."
+            exit 0
+          fi
           gh api -X POST "repos/$REPO/issues/$ISSUE/assignees" \
             -f 'assignees[]=copilot-swe-agent[bot]'
