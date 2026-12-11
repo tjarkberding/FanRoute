@@ -13,9 +13,9 @@ from transport.services.mapper import JourneyMapper
 
 
 def make_leg(
-    origin_id="8000105",
+    origin_id="de:06412:10",
     origin_name="Frankfurt(Main)Hbf",
-    destination_id="8000261",
+    destination_id="de:09162:100",
     destination_name="München Hbf",
     departure="2026-03-15T15:30:00+01:00",
     arrival="2026-03-15T19:45:00+01:00",
@@ -133,18 +133,18 @@ class GetOrCreateStationTestCase(TestCase):
         self.mapper = JourneyMapper()
 
     def test_get_or_create_station_creates_new(self):
-        data = {"stopId": "8000105", "name": "Frankfurt(Main)Hbf"}
+        data = {"stopId": "de:06412:10", "name": "Frankfurt(Main)Hbf"}
         station = self.mapper._get_or_create_station(data)
 
         self.assertEqual(Station.objects.count(), 1)
-        self.assertEqual(station.stop_id, "8000105")
+        self.assertEqual(station.stop_id, "de:06412:10")
         self.assertEqual(station.name, "Frankfurt(Main)Hbf")
 
     def test_get_or_create_station_returns_existing_by_stop_id(self):
-        Station.objects.create(stop_id="8000105", name="Frankfurt(Main)Hbf")
+        Station.objects.create(stop_id="de:06412:10", name="Frankfurt(Main)Hbf")
 
         # Same stop id but different name — should return existing, not create new
-        data = {"stopId": "8000105", "name": "Frankfurt Altered Name"}
+        data = {"stopId": "de:06412:10", "name": "Frankfurt Altered Name"}
         station = self.mapper._get_or_create_station(data)
 
         self.assertEqual(Station.objects.count(), 1)
@@ -166,8 +166,8 @@ class GetOrCreateStationTestCase(TestCase):
 class CreateLegsTestCase(TestCase):
     def setUp(self):
         self.mapper = JourneyMapper()
-        origin = Station.objects.create(stop_id="8000105", name="Frankfurt(Main)Hbf")
-        destination = Station.objects.create(stop_id="8000261", name="München Hbf")
+        origin = Station.objects.create(stop_id="de:06412:10", name="Frankfurt(Main)Hbf")
+        destination = Station.objects.create(stop_id="de:09162:100", name="München Hbf")
         self.journey = Journey.objects.create(
             origin=origin,
             destination=destination,

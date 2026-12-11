@@ -17,9 +17,9 @@ This file contains concise, actionable guidance for AI coding agents working in 
 - **App structure**: business logic lives in `<app>/services/`, tests in `<app>/tests/`.
 
 ### `transport` app
-- **Models**: `Station`, `Journey`, `Leg` (`Leg.matches(other)` compares Legs), `Trip` (`trip_type` AWAY or USER; AWAY requires a `match`).
+- **Models**: `Station`, `Journey`, `Leg` (`Leg.matches(other)` compares Legs), `JourneySearch`, `Trip` (`trip_type` AWAY or USER; AWAY requires a `match`).
 - **Services**:
-  - `railway.py` → `RailwayService`: fetches from `https://v6.db.transport.rest`. Methods: `get_journeys`, `get_and_save_journeys`, `get_or_fetch_journeys` (DB first, `mode` arrival/departure, `force_refresh`).
+  - `railway.py` → `RailwayService`: fetches from Transitous (`https://api.transitous.org/api`). Methods: `get_journeys`, `get_and_save_journeys`, `get_or_fetch_journeys` (cached answer first, `mode` arrival/departure, `force_refresh`).
   - `mapper.py` → `JourneyMapper`: maps API JSON to ORM objects.
 
 ### `football` app
@@ -59,10 +59,10 @@ This file contains concise, actionable guidance for AI coding agents working in 
 - When implementing an issue, follow `.agents/skills/implement/SKILL.md`.
 - **Service layer**: external-integration and business logic lives in `<app>/services/` as plain Python classes or functions; keep it out of views.
 - **Mapper pattern**: one class for HTTP fetching, a separate `mapper.py` class for ORM mapping. Follow this for new data sources.
-- **Tests**: mock `requests.get` to avoid live network calls. Integration tests that call real APIs are marked `@skip`.
+- **Tests**: mock `requests.get` to avoid live network calls. Live Transitous tests run only with `FANROUTE_LIVE_TESTS=1`; other live API tests are marked `@skip`.
 
 5) Integration points & external dependencies
-- **Transport API**: `https://v6.db.transport.rest` — used by `RailwayService`.
+- **Transport API**: Transitous, `https://api.transitous.org/api` — used by `RailwayService`. Non-commercial use only; keep the User-Agent and attribution (see `AGENTS.md` section 5).
 - **Football API**: `https://api.openligadb.de/` — used by `FootballService`.
 - **Environment**: `load_dotenv()` in `core/settings.py`; `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS` come from the environment (see `fanroute_backend/.env.example`). Defaults are dev-only.
 

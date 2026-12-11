@@ -133,7 +133,7 @@ class TripModelTestCase(TestCase):
         )
 
         station_a = Station.objects.create(name="Berlin Hbf", stop_id="8000001")
-        station_b = Station.objects.create(name="München Hbf", stop_id="8000261")
+        station_b = Station.objects.create(name="München Hbf", stop_id="de:09162:100")
 
         journey1 = Journey.objects.create(
             origin=station_a,

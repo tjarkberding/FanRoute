@@ -100,6 +100,8 @@ Other German HAFAS profiles exist (for example regional transport companies), bu
 
 ## 4. Recommendation
 
+Decision (2026-12-09): stay on the public instance for the prototype; self-hosting MOTIS is the later option.
+
 Use **Transitous / MOTIS 2** (`https://api.transitous.org/api/v6/plan` and `/api/v1/geocode`) through plain `requests`, behind the existing `RailwayService` interface. It is the only candidate that is free, keyless, hosted, covers German long-distance trains and plans A-to-B journeys, and it is what both maintainers of the retired host recommend. If the project must be commercial, or traffic grows beyond a few hundred plan requests per day, self-host MOTIS (MIT) with DELFI GTFS rather than staying on the public instance.
 
 ### Migration effort for RailwayService / JourneyMapper

@@ -20,12 +20,12 @@ MOCK_JOURNEY_RESPONSE = {
             "legs": [
                 {
                     "from": {
-                        "stopId": "8000105",
+                        "stopId": "de:06412:10",
                         "name": "Frankfurt(Main)Hbf",
                         "type": "station",
                     },
                     "to": {
-                        "stopId": "8000261",
+                        "stopId": "de:09162:100",
                         "name": "München Hbf",
                         "type": "station",
                     },
@@ -40,12 +40,12 @@ MOCK_JOURNEY_RESPONSE = {
             "legs": [
                 {
                     "from": {
-                        "stopId": "8000105",
+                        "stopId": "de:06412:10",
                         "name": "Frankfurt(Main)Hbf",
                         "type": "station",
                     },
                     "to": {
-                        "stopId": "8000261",
+                        "stopId": "de:09162:100",
                         "name": "München Hbf",
                         "type": "station",
                     },
