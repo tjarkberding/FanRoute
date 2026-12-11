@@ -6,9 +6,17 @@ from transport.models import Journey
 from transport.services.mapper import JourneyMapper
 
 
+APP_NAME = "FanRoute"
+APP_VERSION = "0.1.0"
+APP_CONTACT = "https://github.com/tjarkberding/FanRoute"
+# Transitous requires app name, version and a contact on every request.
+USER_AGENT = f"{APP_NAME}/{APP_VERSION} (+{APP_CONTACT})"
+
+
 class RailwayService:
     def __init__(self):
         self.BASE_URL = "https://v6.db.transport.rest"
+        self.HEADERS = {"User-Agent": USER_AGENT}
         self.mapper = JourneyMapper()
 
     def get_or_fetch_journeys(
@@ -98,7 +106,9 @@ class RailwayService:
         else:
             params["departure"] = datetime.now().isoformat()
 
-        response = requests.get(f"{self.BASE_URL}/journeys", params=params)
+        response = requests.get(
+            f"{self.BASE_URL}/journeys", params=params, headers=self.HEADERS
+        )
         response.raise_for_status()
         return response.json().get("journeys", [])
 
@@ -119,7 +129,9 @@ class RailwayService:
         self, name: str, limit: int = 5
     ) -> list[dict]:  # ToDo: write tests with mocks for this function
         params = {"query": name, "poi": "false", "addresses": "false", "results": limit}
-        r = requests.get(f"{self.BASE_URL}/locations", params=params)
+        r = requests.get(
+            f"{self.BASE_URL}/locations", params=params, headers=self.HEADERS
+        )
         r.raise_for_status()
         return [
             {"name": item["name"], "id": item["id"]}
