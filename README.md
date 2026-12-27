@@ -117,7 +117,7 @@ probability. Results are ordered by coverage share, then departure time.
 ### Journey search example
 
 ```text
-GET /api/journeys/search/?origin=Berlin&destination=Munich&datetime=2026-03-28T14:00:00&mode=arrival&window_hours=2&refresh=false
+GET /api/journeys/search/?origin=Berlin&destination=Munich&datetime=2026-03-28T14:00:00&mode=arrival&window_hours=4&refresh=false
 ```
 
 Parameters:
@@ -126,7 +126,8 @@ Parameters:
 - `destination`: arrival station
 - `datetime`: target time in ISO 8601 format
 - `mode`: `arrival` or `departure`
-- `window_hours`: search window around the target time
+- `window_hours`: search window in hours (default: four), forward from the target time for
+  departures and backward from it for arrivals
 - `refresh`: set to `true` to bypass cached journeys
 
 ## Management commands

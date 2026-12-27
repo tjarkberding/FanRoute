@@ -1,8 +1,11 @@
 from dataclasses import dataclass
 from datetime import datetime
+from hashlib import sha256
 from typing import Optional
 from zoneinfo import ZoneInfo
 import requests
+
+from django.core.cache import cache
 
 from transport.models import Journey, JourneySearch
 from transport.services.journey_cache import JourneyCache
@@ -67,6 +70,9 @@ class RailwayService:
         mode: str = "arrival",
         max_results: int = 3,
         force_refresh: bool = False,
+        cache_empty: bool = False,
+        cache_stations: bool = False,
+        fetch_results: Optional[int] = None,
     ) -> list[Journey]:
         """
         Answer a search from the cache, or fetch it from the API.
@@ -80,12 +86,15 @@ class RailwayService:
                   'departure' - filter by departure_time window
             max_results: Maximum number of journeys to return
             force_refresh: If True, replace the cached answer by a fresh one
+            cache_empty: If True, remember searches with no matching journeys
+            cache_stations: If True, reuse successful station lookups
+            fetch_results: Number of itineraries to request, defaulting to max_results
 
         Returns:
             List of Journey objects
         """
         mode = JourneySearch.Mode(mode)
-        endpoints = self._find_endpoints(origin, destination)
+        endpoints = self._find_endpoints(origin, destination, cache_stations=cache_stations)
         if not endpoints:
             return []
 
@@ -96,8 +105,10 @@ class RailwayService:
             "latest_time": _berlin_time(latest_time),
             "max_results": max_results,
         }
-        if not force_refresh and (cached := self.cache.find(search)):
-            return cached
+        if not force_refresh:
+            cached = self.cache.find(search)
+            if cached or (cache_empty and cached is not None):
+                return cached
 
         if mode == JourneySearch.Mode.ARRIVAL:
             time = {"arrival_time": search["latest_time"]}
@@ -106,10 +117,10 @@ class RailwayService:
         api_journeys = self._plan_journeys(
             start=endpoints.origin.geocode_id,
             destination=endpoints.destination.geocode_id,
-            results=max_results,
+            results=fetch_results if fetch_results is not None else max_results,
             **time,
         )
-        return self.cache.store(search, self.mapper.create_journeys(api_journeys))
+        return self.cache.store(search, self.mapper.create_journeys(api_journeys), cache_empty)
 
     def get_journeys(
         self,
@@ -189,8 +200,21 @@ class RailwayService:
         }
         return best_match(self._get("/v1/geocode", params), query)
 
-    def _find_endpoints(self, origin: str, destination: str) -> Optional[Endpoints]:
+    def _find_endpoints(
+        self, origin: str, destination: str, cache_stations: bool = False
+    ) -> Optional[Endpoints]:
         """Resolve both cities of a search, or None if either has no station."""
-        start = self.find_main_station(origin)
-        end = self.find_main_station(destination)
+        def find_station(city):
+            if not cache_stations:
+                return self.find_main_station(city)
+            key = f"journey_station:{sha256(city.encode()).hexdigest()}"
+            station = cache.get(key)
+            if station is None:
+                station = self.find_main_station(city)
+                if station is not None:
+                    cache.set(key, station, timeout=None)
+            return station
+
+        start = find_station(origin)
+        end = find_station(destination)
         return Endpoints(start, end) if start and end else None
