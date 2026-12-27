@@ -4,7 +4,7 @@ import type { Encounter, Journey, Trip } from "../types";
 import EncounterDetails from "./EncounterDetails";
 
 function Timetable({ journey, encounters }: { journey: Journey; encounters: Encounter[] }) {
-  const starting = encounters.map((encounter) => ({
+  const encountersWithStart = encounters.map((encounter) => ({
     encounter,
     start: stretchStart(journey.legs, encounter.legs),
   }));
@@ -21,7 +21,7 @@ function Timetable({ journey, encounters }: { journey: Journey; encounters: Enco
             <p className="text-sm text-slate-600">
               {leg.train_type} {leg.train_number}
             </p>
-            {starting
+            {encountersWithStart
               .filter(({ start }) => start === index)
               .map(({ encounter }) => (
                 <EncounterDetails

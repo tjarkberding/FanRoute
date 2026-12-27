@@ -265,12 +265,12 @@ try {
     assert.equal(await rows(1).nth(1).getByText("Fans von Stuttgart").count(), 1);
     assert.equal(await timetables.nth(2).locator("details").count(), 0);
 
-    const meeting = rows(0).nth(1).locator("details").first();
-    assert.equal(await meeting.getAttribute("open"), null);
-    await meeting.locator(":scope > summary").click();
-    assert.match(await meeting.innerText(), /Frankfurt → Stuttgart/);
-    assert.match(await meeting.innerText(), /2 von 3 Fan-Reiseoptionen enthalten diese Strecke\./);
-    const options = meeting.locator("details");
+    const encounterDetails = rows(0).nth(1).locator("details").first();
+    assert.equal(await encounterDetails.getAttribute("open"), null);
+    await encounterDetails.locator(":scope > summary").click();
+    assert.match(await encounterDetails.innerText(), /Frankfurt → Stuttgart/);
+    assert.match(await encounterDetails.innerText(), /2 von 3 Fan-Reiseoptionen enthalten diese Strecke\./);
+    const options = encounterDetails.locator("details");
     const summaries = await options.locator(":scope > summary").allInnerTexts();
     assert.equal(summaries.length, 3);
     assert.match(summaries[0], /07:00 – 10:00\s+mit gemeinsamer Strecke/);
@@ -333,6 +333,8 @@ try {
     await save.dblclick();
     await save.click({ force: true });
     assert.equal(await save.isDisabled(), true);
+    // The choice stays while saving, so a failure is reported where it happened.
+    assert.equal(await journeyRows.nth(1).isDisabled(), true);
     releaseSave();
     await alert.getByText("Die Fahrt konnte nicht gespeichert werden.").waitFor();
     assert.equal(savedRequests.length, 1);
@@ -354,6 +356,20 @@ try {
     assert.equal(await tripButtons.count(), 4);
     assert.equal(await tripButtons.first().getAttribute("aria-pressed"), "true");
 
+    // A failure is reported even after the fan moved on.
+    await submit.click();
+    await results.waitFor();
+    await journeyRows.nth(0).click();
+    saveFails = true;
+    saveGate = new Promise((resolve) => { releaseSave = resolve; });
+    await save.click();
+    await page.getByRole("button", { name: /Frankfurt → München/ }).first().click();
+    releaseSave();
+    await alert.getByText("Die Fahrt konnte nicht gespeichert werden.").waitFor();
+    await page.getByRole("button", { name: /Frankfurt → München/ }).last().click();
+    assert.equal(await alert.count(), 0);
+    saveFails = false;
+
     // A save that finishes after the fan moved on does not take over the page.
     await submit.click();
     await results.waitFor();
@@ -374,11 +390,11 @@ try {
     await page.getByText("2 mögliche Begegnungen:").waitFor();
     await page.getByText("Fans von Stuttgart bis München Hbf").waitFor();
     await page.getByText("Fans von Dortmund bis München Hbf").waitFor();
-    const meeting = page.getByRole("list", { name: "Fahrplan" }).locator("li > div > details").first();
-    assert.equal(await meeting.getAttribute("open"), null);
-    await meeting.locator(":scope > summary").click();
-    assert.equal(await meeting.getByText("1 von 1 Fan-Reiseoptionen", { exact: false }).count(), 1);
-    assert.equal(await meeting.getByText("Gemeinsame Strecke", { exact: true }).count(), 1);
+    const encounterDetails = page.getByRole("list", { name: "Fahrplan" }).locator("li > div > details").first();
+    assert.equal(await encounterDetails.getAttribute("open"), null);
+    await encounterDetails.locator(":scope > summary").click();
+    assert.equal(await encounterDetails.getByText("1 von 1 Fan-Reiseoptionen", { exact: false }).count(), 1);
+    assert.equal(await encounterDetails.getByText("Gemeinsame Strecke", { exact: true }).count(), 1);
   }
   console.log("Smoke test passed!");
 } finally {

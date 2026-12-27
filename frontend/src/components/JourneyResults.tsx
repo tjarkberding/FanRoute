@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { formatDay, formatTime } from "../germanTime";
 import type { Journey } from "../types";
-import type { SaveState } from "../useSaveTrip";
+import { SAVE_FAILED_MESSAGE, type SaveState } from "../useSaveTrip";
 import LegDisplay from "./LegDisplay";
 
 function formatDuration(journey: Journey): string {
@@ -104,6 +104,7 @@ export default function JourneyResults({
                   <button
                     type="button"
                     aria-expanded={chosen}
+                    disabled={saving}
                     onClick={() => {
                       setChosenId(chosen ? null : journey.id);
                       onChoose();
@@ -132,9 +133,11 @@ export default function JourneyResults({
                     {journey.legs.map((leg) => (
                       <LegDisplay key={leg.id} leg={leg} />
                     ))}
-                    {saveState.status === "failed" && saveState.journeyId === journey.id && (
+                    {saveState.status === "failed" &&
+                      !saveState.navigatedAway &&
+                      saveState.journeyId === journey.id && (
                       <p role="alert" className="rounded-md bg-red-50 p-3 text-red-800">
-                        Die Fahrt konnte nicht gespeichert werden. Bitte versuche es erneut.
+                        {SAVE_FAILED_MESSAGE}
                       </p>
                     )}
                     <button

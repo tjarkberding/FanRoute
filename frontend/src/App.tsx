@@ -6,7 +6,7 @@ import TripDetails from "./components/TripDetails";
 import TripSelector from "./components/TripSelector";
 import type { Encounter, Trip } from "./types";
 import { useJourneySearch } from "./useJourneySearch";
-import { useSaveTrip } from "./useSaveTrip";
+import { SAVE_FAILED_MESSAGE, useSaveTrip } from "./useSaveTrip";
 
 function App() {
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -20,9 +20,9 @@ function App() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [searchUnfolded, setSearchUnfolded] = useState(false);
   const search = useJourneySearch(showDetails);
-  const saving = useSaveTrip((trip, stillThere) => {
+  const saving = useSaveTrip((trip, navigatedAway) => {
     setTrips((current) => [trip, ...current.filter(({ id }) => id !== trip.id)]);
-    if (stillThere) void selectTrip(trip.id);
+    if (!navigatedAway) void selectTrip(trip.id);
   });
   // Only the response for the Trip selected last may be shown.
   const encounterRequest = useRef(0);
@@ -49,7 +49,7 @@ function App() {
   }, []);
 
   async function selectTrip(tripId: number) {
-    saving.leave();
+    saving.navigateAway();
     const request = ++encounterRequest.current;
     search.cancel();
     setSelectedTripId(tripId);
@@ -91,13 +91,18 @@ function App() {
           onFormChange={search.setForm}
           state={search.state}
           onSubmit={() => {
-            saving.leave();
+            saving.navigateAway();
             search.submit();
           }}
           foldable={detailsOpen}
           unfolded={searchUnfolded}
           onUnfoldedChange={setSearchUnfolded}
         />
+        {saving.state.status === "failed" && saving.state.navigatedAway && (
+          <p role="alert" className="mt-3 rounded-md bg-red-50 p-3 text-sm text-red-800">
+            {SAVE_FAILED_MESSAGE}
+          </p>
+        )}
         <div className="mt-8 grid gap-8 md:grid-cols-3">
           <div className={`md:col-span-1 md:block ${detailsOpen ? "hidden" : ""}`}>
             <TripSelector
@@ -113,7 +118,7 @@ function App() {
             <button
               type="button"
               onClick={() => {
-                saving.leave();
+                saving.navigateAway();
                 showDetails(false);
               }}
               className="mb-4 font-medium text-indigo-700 md:hidden"
@@ -124,7 +129,7 @@ function App() {
               <JourneyResults
                 journeys={search.state.journeys}
                 onSearchFromNow={() => {
-                  saving.leave();
+                  saving.navigateAway();
                   search.searchFromNow();
                 }}
                 saveState={saving.state}

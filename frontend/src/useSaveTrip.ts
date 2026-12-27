@@ -5,38 +5,45 @@ import type { Trip } from "./types";
 export type SaveState =
   | { status: "idle" }
   | { status: "saving" }
-  | { status: "failed"; journeyId: number };
+  | { status: "failed"; journeyId: number; navigatedAway: boolean };
 
-/** `onSaved` learns whether the fan is still where they saved the Trip from. */
-export function useSaveTrip(onSaved: (trip: Trip, stillThere: boolean) => void) {
+export const SAVE_FAILED_MESSAGE =
+  "Die Fahrt konnte nicht gespeichert werden. Bitte versuche es erneut.";
+
+/** `onSaved` learns whether the fan has meanwhile navigated away from the results. */
+export function useSaveTrip(onSaved: (trip: Trip, navigatedAway: boolean) => void) {
   const [state, setState] = useState<SaveState>({ status: "idle" });
   // Refs, because a second click can arrive before the next render.
   const saving = useRef(false);
-  const left = useRef(false);
+  const navigatedAway = useRef(false);
 
   async function save(journeyId: number) {
     if (saving.current) return;
     saving.current = true;
-    left.current = false;
+    navigatedAway.current = false;
     setState({ status: "saving" });
     try {
       const trip = await createTrip(journeyId);
       setState({ status: "idle" });
-      onSaved(trip, !left.current);
+      onSaved(trip, navigatedAway.current);
     } catch {
-      setState({ status: "failed", journeyId });
+      setState({ status: "failed", journeyId, navigatedAway: navigatedAway.current });
     } finally {
       saving.current = false;
     }
   }
 
+  const clearFailure = () =>
+    setState((current) => (current.status === "failed" ? { status: "idle" } : current));
+
   return {
     state,
     save,
-    leave: () => {
-      left.current = true;
+    /** For every navigation away from the results. An earlier failure has been seen by then. */
+    navigateAway: () => {
+      navigatedAway.current = true;
+      clearFailure();
     },
-    clearFailure: () =>
-      setState((current) => (current.status === "failed" ? { status: "idle" } : current)),
+    clearFailure,
   };
 }
