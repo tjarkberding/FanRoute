@@ -1,5 +1,5 @@
-from datetime import datetime, timedelta, timezone
-from unittest.mock import patch, MagicMock
+from datetime import datetime, timezone
+from unittest.mock import patch
 
 from django.test import TestCase
 
@@ -117,7 +117,7 @@ class RouteMatcherTestCase(TestCase):
             departure_time=datetime(2025, 3, 15, 10, 0, tzinfo=timezone.utc),
             arrival_time=datetime(2025, 3, 15, 13, 0, tzinfo=timezone.utc),
         )
-        journey_late = Journey.objects.create(
+        Journey.objects.create(
             origin=self.origin_station,
             destination=self.dest_station,
             departure_time=datetime(2025, 3, 15, 14, 0, tzinfo=timezone.utc),

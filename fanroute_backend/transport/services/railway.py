@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
-from typing import Optional
+from typing import Any, Optional
 from zoneinfo import ZoneInfo
 import requests
 
@@ -103,7 +103,7 @@ class RailwayService:
         mode = JourneySearch.Mode(mode)
         endpoints = self._find_endpoints(origin, destination, cache_stations=cache_stations)
 
-        search = {
+        search: dict[str, Any] = {
             **endpoints.search_keys,
             "mode": mode,
             "earliest_time": _berlin_time(earliest_time),

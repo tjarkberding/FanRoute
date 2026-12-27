@@ -1,5 +1,4 @@
-from datetime import datetime, date
-from typing import Optional
+from datetime import date
 import requests
 
 class FootballService:

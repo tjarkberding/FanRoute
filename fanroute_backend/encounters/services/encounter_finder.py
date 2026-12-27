@@ -104,15 +104,15 @@ def find_encounters_for_trip(trip_id: int) -> list[dict]:
         .prefetch_related(prefetch)
     )
     user_options = _distinct_options(trip)
-    results = []
+    results: list[dict] = []
 
     for other_trip in other_trips:
         fan_options = _distinct_options(other_trip)
-        stretches = set()
+        stretches: set[tuple] = set()
         for _, user_legs, _ in user_options:
             for _, fan_legs, _ in fan_options:
-                for stretch in _stretches(user_legs, fan_legs):
-                    stretches.add(tuple(pair[0].identity for pair in stretch))
+                for pairs in _stretches(user_legs, fan_legs):
+                    stretches.add(tuple(user_leg.identity for user_leg, _ in pairs))
 
         # Closing under intersection also finds overlap shared by three or more
         # options, even when it is not itself a pairwise maximal stretch.
@@ -134,7 +134,7 @@ def find_encounters_for_trip(trip_id: int) -> list[dict]:
                         break
                 if legs is not None:
                     break
-            options = [
+            options: list[dict] = [
                 {"journey": journey, "includes_stretch": _contains(signature, stretch)}
                 for journey, _, signature in fan_options
             ]

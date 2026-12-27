@@ -105,7 +105,7 @@ class FootballIntegrationTestCase(TestCase):
                     f"API response structure changed. Expected {expected_keys}, got {actual_keys}",
                 )
 
-                print(f"✓ API structure test passed: Response has expected fields")
+                print("✓ API structure test passed: Response has expected fields")
 
         except Exception as e:
             self.fail(f"Integration test failed with error: {str(e)}")
@@ -142,7 +142,7 @@ class FootballIntegrationTestCase(TestCase):
             matches = self.service.get_league_matches(date_second_half, "bl1")
             self.assertIsInstance(matches, list)
 
-            print(f"✓ Season calculation test passed")
+            print("✓ Season calculation test passed")
 
         except Exception as e:
             self.fail(f"Integration test failed with error: {str(e)}")

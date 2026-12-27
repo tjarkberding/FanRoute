@@ -34,7 +34,7 @@ class FindEncounterStretchesTestCase(TestCase):
 
     def test_no_shared_legs(self):
         """Two journeys with no shared legs should return empty list"""
-        leg_1 = Leg.objects.create(
+        Leg.objects.create(
             journey=self.journey_1,
             origin=self.station_a,
             destination=self.station_b,
@@ -44,7 +44,7 @@ class FindEncounterStretchesTestCase(TestCase):
             sequence=1,
         )
 
-        leg_2 = Leg.objects.create(
+        Leg.objects.create(
             journey=self.journey_2,
             origin=self.station_c,
             destination=self.station_d,
@@ -109,7 +109,7 @@ class FindEncounterStretchesTestCase(TestCase):
         )
 
         # Journey 2: A -> B -> C (same times and trains)
-        leg_2a = Leg.objects.create(
+        Leg.objects.create(
             journey=self.journey_2,
             origin=self.station_a,
             destination=self.station_b,
@@ -119,7 +119,7 @@ class FindEncounterStretchesTestCase(TestCase):
             sequence=1,
         )
 
-        leg_2b = Leg.objects.create(
+        Leg.objects.create(
             journey=self.journey_2,
             origin=self.station_b,
             destination=self.station_c,
@@ -148,7 +148,7 @@ class FindEncounterStretchesTestCase(TestCase):
             sequence=1,
         )
 
-        leg_1b = Leg.objects.create(
+        Leg.objects.create(
             journey=self.journey_1,
             origin=self.station_b,
             destination=self.station_c,
@@ -169,7 +169,7 @@ class FindEncounterStretchesTestCase(TestCase):
         )
 
         # Journey 2: A -> B -> C -> D (legs 1 and 3 match)
-        leg_2a = Leg.objects.create(
+        Leg.objects.create(
             journey=self.journey_2,
             origin=self.station_a,
             destination=self.station_b,
@@ -179,7 +179,7 @@ class FindEncounterStretchesTestCase(TestCase):
             sequence=1,
         )
 
-        leg_2b = Leg.objects.create(
+        Leg.objects.create(
             journey=self.journey_2,
             origin=self.station_b,
             destination=self.station_c,
@@ -191,7 +191,7 @@ class FindEncounterStretchesTestCase(TestCase):
             sequence=2,
         )
 
-        leg_2c = Leg.objects.create(
+        Leg.objects.create(
             journey=self.journey_2,
             origin=self.station_c,
             destination=self.station_d,
@@ -279,7 +279,7 @@ class FindEncountersForAwayTripTestCase(TestCase):
             sequence=1,
         )
 
-        leg_2 = Leg.objects.create(
+        Leg.objects.create(
             journey=self.journey_2,
             origin=self.station_a,
             destination=self.station_b,
@@ -322,7 +322,7 @@ class FindEncountersForAwayTripTestCase(TestCase):
 
     def test_no_encounters_with_non_matching_legs(self):
         """Should return empty list when legs don't match"""
-        leg_1 = Leg.objects.create(
+        Leg.objects.create(
             journey=self.journey_1,
             origin=self.station_a,
             destination=self.station_b,
@@ -332,7 +332,7 @@ class FindEncountersForAwayTripTestCase(TestCase):
             sequence=1,
         )
 
-        leg_2 = Leg.objects.create(
+        Leg.objects.create(
             journey=self.journey_2,
             origin=self.station_a,
             destination=self.station_b,
@@ -422,7 +422,7 @@ class FindEncountersForTripTestCase(TestCase):
             sequence=1,
         )
 
-        leg_2 = Leg.objects.create(
+        Leg.objects.create(
             journey=self.journey_2,
             origin=self.station_a,
             destination=self.station_b,

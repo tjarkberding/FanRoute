@@ -93,7 +93,7 @@ class GetJourneysTestCase(TestCase):
         arrival = datetime(2026, 3, 15, 19, 45, tzinfo=timezone.utc)
         with patch("transport.services.railway.requests.get") as mock_get:
             self._patch_lookup(mock_get)
-            result = self.service.get_journeys(
+            self.service.get_journeys(
                 "Frankfurt", "München", arrival_time=arrival
             )
 

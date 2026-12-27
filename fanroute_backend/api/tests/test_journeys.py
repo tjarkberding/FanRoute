@@ -54,7 +54,7 @@ class JourneySearchViewTestCase(TestCase):
                     cache.clear()
                     api = FakeTransitous()
 
-                    def failing_api(url, **kwargs):
+                    def failing_api(url, path=path, failure=failure, api=api, **kwargs):
                         if url.endswith(path):
                             if failure == "timeout":
                                 raise requests.Timeout()
@@ -271,7 +271,8 @@ class JourneySearchViewTestCase(TestCase):
                     if missing == "legacy":
                         JourneySearch.objects.update(journey_count=None)
                     else:
-                        Journey.objects.filter(pk__in=ids[:1] if missing == "some" else ids).delete()
+                        deleted_ids = ids[:1] if missing == "some" else ids
+                        Journey.objects.filter(pk__in=deleted_ids).delete()
                     repeated = self.client.get(self.url, query)
 
                 self.assertEqual(len(repeated.data["journeys"]), 2)

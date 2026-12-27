@@ -1,6 +1,7 @@
 from datetime import date
 from unittest.mock import patch, MagicMock
 
+import requests
 from django.test import TestCase
 
 from football.services.matches import FootballService
@@ -73,9 +74,9 @@ class FootballServiceTestCase(TestCase):
     def test_get_league_matches_handles_api_error(self):
         """Test that API errors are properly raised."""
         with patch("football.services.matches.requests.get") as mock_get:
-            mock_get.return_value.raise_for_status.side_effect = Exception("API Error")
+            mock_get.return_value.raise_for_status.side_effect = requests.HTTPError("API Error")
 
-            with self.assertRaises(Exception):
+            with self.assertRaises(requests.HTTPError):
                 self.service.get_league_matches(date(2026, 3, 15), "bl1")
 
     def test_get_year_of_season_start_before_july(self):
