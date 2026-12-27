@@ -313,7 +313,7 @@ try {
     await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).first().click();
     await page.getByText("1 mögliche Begegnung:").waitFor();
     const deleteButton = (origin, destination) =>
-      page.getByRole("button", { name: `Fahrt ${origin} nach ${destination} löschen` });
+      page.getByRole("button", { name: `Fahrt ${origin} nach ${destination} löschen` }).first();
     assert.equal(await page.getByRole("button", { name: /löschen$/i }).count(), 3);
     const deleteSecondTrip = deleteButton("Frankfurt", "München");
     await deleteSecondTrip.focus();

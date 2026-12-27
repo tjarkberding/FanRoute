@@ -43,6 +43,11 @@ interface TripDetailsProps {
   encounters: Encounter[] | null;
   loading: boolean;
   error: string | null;
+  tripToDelete: Trip | null;
+  deleteError: string | null;
+  deleting: boolean;
+  onDeleteConfirm: () => void;
+  onDeleteCancel: () => void;
 }
 
 function encounterSummary(encounters: Encounter[]): string {
@@ -51,43 +56,87 @@ function encounterSummary(encounters: Encounter[]): string {
   return `${encounters.length} mögliche ${noun}:`;
 }
 
-export default function TripDetails({ trip, encounters, loading, error }: TripDetailsProps) {
-  if (!trip) {
-    return (
+export default function TripDetails({
+  trip,
+  encounters,
+  loading,
+  error,
+  tripToDelete,
+  deleteError,
+  deleting,
+  onDeleteConfirm,
+  onDeleteCancel,
+}: TripDetailsProps) {
+  return (
+    <div className="space-y-6">
+      {trip ? (
+        <section>
+          <h2 className="text-xl font-semibold text-slate-900">
+            {trip.origin} → {trip.destination}
+          </h2>
+          {/* Noon UTC is the same day in Germany. */}
+          <p className="text-slate-600">{formatDay(`${trip.travel_date}T12:00:00Z`)}</p>
+          {error ? (
+            <p role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-red-800">
+              Fehler beim Laden: {error}
+            </p>
+          ) : (
+            <p role="status" className="mt-4 text-sm text-slate-700">
+              {loading && "Suche Begegnungen…"}
+              {encounters && encounterSummary(encounters)}
+            </p>
+          )}
+          {trip.journeys.length === 0 && (
+            <p className="mt-4 text-slate-600">Zu dieser Fahrt ist keine Verbindung gespeichert.</p>
+          )}
+          {trip.journeys.map((journey, index) => (
+            <div key={journey.id} className="mt-4">
+              {trip.journeys.length > 1 && (
+                <h3 className="mb-2 text-sm font-medium text-slate-600">Reiseoption {index + 1}</h3>
+              )}
+              <Timetable journey={journey} encounters={encounters ?? []} />
+            </div>
+          ))}
+        </section>
+      ) : (
       <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-slate-500">
         Wähle eine Fahrt aus, um mögliche Begegnungen zu sehen.
       </div>
-    );
-  }
+      )}
 
-  return (
-    <section>
-      <h2 className="text-xl font-semibold text-slate-900">
-        {trip.origin} → {trip.destination}
-      </h2>
-      {/* Noon UTC is the same day in Germany. */}
-      <p className="text-slate-600">{formatDay(`${trip.travel_date}T12:00:00Z`)}</p>
-      {error ? (
-        <p role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-red-800">
-          Fehler beim Laden: {error}
-        </p>
-      ) : (
-        <p role="status" className="mt-4 text-sm text-slate-700">
-          {loading && "Suche Begegnungen…"}
-          {encounters && encounterSummary(encounters)}
-        </p>
-      )}
-      {trip.journeys.length === 0 && (
-        <p className="mt-4 text-slate-600">Zu dieser Fahrt ist keine Verbindung gespeichert.</p>
-      )}
-      {trip.journeys.map((journey, index) => (
-        <div key={journey.id} className="mt-4">
-          {trip.journeys.length > 1 && (
-            <h3 className="mb-2 text-sm font-medium text-slate-600">Reiseoption {index + 1}</h3>
+      {tripToDelete && (
+        <section className="rounded-lg border border-red-200 bg-white p-4">
+          <h2 className="font-semibold text-slate-900">
+            Fahrt {tripToDelete.origin} nach {tripToDelete.destination} löschen?
+          </h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Diese Fahrt wird dauerhaft aus deiner Liste entfernt.
+          </p>
+          {deleteError && (
+            <p role="alert" className="mt-3 rounded-md bg-red-50 p-3 text-red-800">
+              {deleteError}
+            </p>
           )}
-          <Timetable journey={journey} encounters={encounters ?? []} />
-        </div>
-      ))}
-    </section>
+          <div className="mt-4 flex gap-3">
+            <button
+              type="button"
+              onClick={onDeleteCancel}
+              disabled={deleting}
+              className="rounded-md border border-slate-300 px-3 py-2 font-medium text-slate-700 disabled:opacity-50"
+            >
+              Abbrechen
+            </button>
+            <button
+              type="button"
+              onClick={onDeleteConfirm}
+              disabled={deleting}
+              className="rounded-md bg-red-700 px-3 py-2 font-medium text-white hover:bg-red-800 disabled:opacity-50"
+            >
+              {deleting ? "Wird gelöscht…" : "Fahrt löschen"}
+            </button>
+          </div>
+        </section>
+      )}
+    </div>
   );
 }

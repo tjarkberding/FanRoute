@@ -6,6 +6,8 @@ interface TripSelectorProps {
   error: string | null;
   selectedTripId: number | null;
   onSelect: (tripId: number) => void;
+  onDelete: (tripId: number) => void;
+  deleting: boolean;
 }
 
 export default function TripSelector({
@@ -14,6 +16,8 @@ export default function TripSelector({
   error,
   selectedTripId,
   onSelect,
+  onDelete,
+  deleting,
 }: TripSelectorProps) {
   if (loading) {
     return <p className="p-4 text-slate-600">Fahrten werden geladen…</p>;
@@ -49,28 +53,41 @@ export default function TripSelector({
         {trips.map((trip) => {
           const isSelected = selectedTripId === trip.id;
           return (
-            <button
+            <div
               key={trip.id}
-              type="button"
-              aria-pressed={isSelected}
-              onClick={() => onSelect(trip.id)}
-              className={`text-left rounded-lg border p-4 transition shadow-sm hover:shadow-md ${
+              className={`flex items-stretch rounded-lg border transition shadow-sm hover:shadow-md ${
                 isSelected
                   ? "border-indigo-500 bg-indigo-50 ring-1 ring-indigo-500"
                   : "border-slate-200 bg-white hover:border-indigo-300"
               }`}
             >
-              <div className="flex items-center justify-between">
-                <span className="font-medium text-slate-900">
-                  {trip.origin} → {trip.destination}
-                </span>
-                <span className="shrink-0 pl-2 text-sm text-slate-500">{trip.travel_date}</span>
-              </div>
-              <div className="mt-1 text-sm text-slate-600">
-                {trip.journeys.length} Reiseoption
-                {trip.journeys.length !== 1 ? "en" : ""}
-              </div>
-            </button>
+              <button
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => onSelect(trip.id)}
+                className="min-w-0 flex-1 p-4 text-left"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-slate-900">
+                    {trip.origin} → {trip.destination}
+                  </span>
+                  <span className="shrink-0 pl-2 text-sm text-slate-500">{trip.travel_date}</span>
+                </div>
+                <div className="mt-1 text-sm text-slate-600">
+                  {trip.journeys.length} Reiseoption
+                  {trip.journeys.length !== 1 ? "en" : ""}
+                </div>
+              </button>
+              <button
+                type="button"
+                aria-label={`Fahrt ${trip.origin} nach ${trip.destination} löschen`}
+                onClick={() => onDelete(trip.id)}
+                disabled={deleting}
+                className="shrink-0 border-l border-slate-200 px-3 font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+              >
+                Löschen
+              </button>
+            </div>
           );
         })}
       </div>

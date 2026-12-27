@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getEncounters, getUserTrips } from "./api/client";
+import { deleteTrip, getEncounters, getUserTrips } from "./api/client";
 import JourneyResults from "./components/JourneyResults";
 import JourneySearch from "./components/JourneySearch";
 import TripDetails from "./components/TripDetails";
@@ -16,6 +16,9 @@ function App() {
   const [encounters, setEncounters] = useState<Encounter[] | null>(null);
   const [encountersLoading, setEncountersLoading] = useState(false);
   const [encountersError, setEncountersError] = useState<string | null>(null);
+  const [pendingDeleteTripId, setPendingDeleteTripId] = useState<number | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deletingTrip, setDeletingTrip] = useState(false);
   // Phones show either the Trip list or the details; wider screens show both.
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [searchUnfolded, setSearchUnfolded] = useState(false);
@@ -71,6 +74,42 @@ function App() {
     }
   }
 
+  function requestDeleteTrip(tripId: number) {
+    saving.navigateAway();
+    search.cancel();
+    setPendingDeleteTripId(tripId);
+    setDeleteError(null);
+    showDetails(true);
+  }
+
+  function cancelDeleteTrip() {
+    setPendingDeleteTripId(null);
+    setDeleteError(null);
+  }
+
+  async function confirmDeleteTrip() {
+    if (pendingDeleteTripId === null || deletingTrip) return;
+    const tripId = pendingDeleteTripId;
+    setDeletingTrip(true);
+    setDeleteError(null);
+    try {
+      await deleteTrip(tripId);
+      setTrips((current) => current.filter(({ id }) => id !== tripId));
+      setPendingDeleteTripId(null);
+      if (selectedTripId === tripId) {
+        encounterRequest.current += 1;
+        setSelectedTripId(null);
+        setEncounters(null);
+        setEncountersLoading(false);
+        setEncountersError(null);
+      }
+    } catch {
+      setDeleteError("Die Fahrt konnte nicht gelöscht werden.");
+    } finally {
+      setDeletingTrip(false);
+    }
+  }
+
   const showsTrip = search.state.status !== "loading" && search.state.status !== "found";
 
   return (
@@ -111,6 +150,8 @@ function App() {
               error={tripsError}
               selectedTripId={showsTrip ? selectedTripId : null}
               onSelect={selectTrip}
+              onDelete={requestDeleteTrip}
+              deleting={deletingTrip}
             />
           </div>
 
@@ -144,6 +185,11 @@ function App() {
                 loading={encountersLoading}
                 error={encountersError}
                 trip={trips.find((trip) => trip.id === selectedTripId) ?? null}
+                tripToDelete={trips.find((trip) => trip.id === pendingDeleteTripId) ?? null}
+                deleteError={deleteError}
+                deleting={deletingTrip}
+                onDeleteConfirm={() => void confirmDeleteTrip()}
+                onDeleteCancel={cancelDeleteTrip}
               />
             )}
           </div>

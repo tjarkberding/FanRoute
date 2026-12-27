@@ -28,6 +28,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(response.status, data, response.statusText);
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
@@ -54,6 +55,10 @@ export async function createTrip(journeyId: number): Promise<Trip> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ journey_id: journeyId }),
   });
+}
+
+export async function deleteTrip(tripId: number): Promise<void> {
+  await fetchJson<void>(`/trips/${tripId}/`, { method: "DELETE" });
 }
 
 export interface EncountersResponse {
