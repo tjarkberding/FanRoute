@@ -67,6 +67,7 @@ class RailwayService:
         mode: str = "arrival",
         max_results: int = 3,
         force_refresh: bool = False,
+        cache_empty: bool = False,
     ) -> list[Journey]:
         """
         Answer a search from the cache, or fetch it from the API.
@@ -80,6 +81,7 @@ class RailwayService:
                   'departure' - filter by departure_time window
             max_results: Maximum number of journeys to return
             force_refresh: If True, replace the cached answer by a fresh one
+            cache_empty: If True, remember searches with no matching journeys
 
         Returns:
             List of Journey objects
@@ -96,8 +98,10 @@ class RailwayService:
             "latest_time": _berlin_time(latest_time),
             "max_results": max_results,
         }
-        if not force_refresh and (cached := self.cache.find(search)):
-            return cached
+        if not force_refresh:
+            cached = self.cache.find(search)
+            if cached or (cache_empty and cached is not None):
+                return cached
 
         if mode == JourneySearch.Mode.ARRIVAL:
             time = {"arrival_time": search["latest_time"]}
@@ -109,7 +113,7 @@ class RailwayService:
             results=max_results,
             **time,
         )
-        return self.cache.store(search, self.mapper.create_journeys(api_journeys))
+        return self.cache.store(search, self.mapper.create_journeys(api_journeys), cache_empty)
 
     def get_journeys(
         self,

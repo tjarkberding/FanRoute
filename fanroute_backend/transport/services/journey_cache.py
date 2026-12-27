@@ -10,15 +10,17 @@ class JourneyCache:
     A search is a dict holding every identifying field of JourneySearch.
     """
 
-    def find(self, search: dict) -> list[Journey]:
-        """The Journeys that answered exactly this search, or [] if it has no answer."""
+    def find(self, search: dict) -> list[Journey] | None:
+        """The Journeys that answered exactly this search, or None if it has no answer."""
         record = JourneySearch.objects.filter(**search).first()
         if not record:
-            return []
+            return None
         return list(self._ordered(record.journeys, search))
 
     @transaction.atomic
-    def store(self, search: dict, journeys: list[Journey]) -> list[Journey]:
+    def store(
+        self, search: dict, journeys: list[Journey], cache_empty: bool = False
+    ) -> list[Journey]:
         """Replace the answer to a search by those of the Journeys that fit it.
 
         Journeys of an earlier answer are kept, because Trips may refer to them.
@@ -30,7 +32,7 @@ class JourneyCache:
             **{f"{time_field}__lte": search["latest_time"]},
         )
         answer = list(self._ordered(in_window, search)[: search["max_results"]])
-        if answer:
+        if answer or cache_empty:
             record, _ = JourneySearch.objects.get_or_create(**search)
             record.journeys.set(answer)
         else:

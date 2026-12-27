@@ -100,6 +100,26 @@ class JourneySearchViewTestCase(TestCase):
                     })
                     self.assertEqual(response.status_code, 400)
 
+    def test_repeated_empty_search_is_cached_and_refresh_can_replace_it(self):
+        api = FakeTransitous()
+        query = {"origin": "Frankfurt", "destination": "Munich",
+                 "datetime": "2026-03-28T14:00:00Z", "mode": "departure"}
+
+        with patch("transport.services.railway.requests.get", side_effect=api):
+            first = self.client.get(self.url, query)
+            api.itineraries = [
+                itinerary("2026-03-28T14:00:00Z", "2026-03-28T15:00:00Z")
+            ]
+            repeated = self.client.get(self.url, query)
+            refreshed = self.client.get(self.url, {**query, "refresh": "true"})
+            after_refresh = self.client.get(self.url, query)
+
+        self.assertEqual(first.data["journeys"], [])
+        self.assertEqual(repeated.data, first.data)
+        self.assertEqual(len(refreshed.data["journeys"]), 1)
+        self.assertEqual(after_refresh.data, refreshed.data)
+        self.assertEqual(len(api.params_for("/v6/plan")), 2)
+
     def test_search_maps_and_returns_journey_with_naive_datetime(self):
         api = FakeTransitous([itinerary(
             "2026-03-28T09:00:00+01:00", "2026-03-28T13:30:00+01:00"
