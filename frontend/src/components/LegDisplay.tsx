@@ -1,15 +1,12 @@
 import { formatTime } from "../germanTime";
 import type { Leg } from "../types";
 
-export default function LegDisplay({ leg, shared = false }: { leg: Leg; shared?: boolean }) {
+export default function LegDisplay({ leg }: { leg: Leg }) {
   return (
-    <div className={`rounded-md p-3 ${shared ? "bg-indigo-50 ring-1 ring-indigo-200" : "bg-slate-50"}`}>
-      <div className="flex items-center justify-between">
-        <span className="font-medium text-slate-800">
-          {leg.train_type} {leg.train_number}
-        </span>
-        {shared && <span className="text-xs text-indigo-700">Gemeinsame Strecke</span>}
-      </div>
+    <div className="rounded-md bg-slate-50 p-3">
+      <span className="font-medium text-slate-800">
+        {leg.train_type} {leg.train_number}
+      </span>
       <div className="mt-2 flex items-center justify-between text-sm">
         <div className="text-slate-700">
           <div className="font-medium">{leg.origin.name}</div>
