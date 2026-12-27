@@ -62,7 +62,9 @@ try {
     const savedRequests = [];
     let saveGate = Promise.resolve();
     let saveFails = false;
+    let deleteFails = false;
     let nextTripId = 4;
+    const deletedTripIds = [];
     await page.route("**/api/trips/", async (route) => {
       if (route.request().method() === "POST") {
         savedRequests.push(route.request().postDataJSON());
@@ -73,6 +75,14 @@ try {
         return route.fulfill({ status: 201, json: created });
       }
       return mockTrips ? route.fulfill({ json: mockTrips }) : route.fulfill({ status: 500 });
+    });
+    await page.route("**/api/trips/*/", async (route) => {
+      if (route.request().method() !== "DELETE") return route.fallback();
+      const tripId = Number(new URL(route.request().url()).pathname.split("/").at(-2));
+      if (deleteFails) return route.fulfill({ status: 500 });
+      deletedTripIds.push(tripId);
+      mockTrips = mockTrips.filter(({ id }) => id !== tripId);
+      return route.fulfill({ status: 204 });
     });
     await page.route("**/api/trips/*/encounters/", (route) => {
       if (route.request().url().includes("/4/encounters/")) {
@@ -297,6 +307,46 @@ try {
     assert.deepEqual(marked, [false, false, false, true]);
     await options.nth(2).locator("summary").click();
     assert.equal(await options.nth(2).getByText("Gemeinsame Strecke", { exact: true }).count(), 0);
+
+    // Deleting a Trip is confirmed in its details, and does not change another selection.
+    await page.reload();
+    await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).first().click();
+    await page.getByText("1 mögliche Begegnung:").waitFor();
+    const deleteButton = (origin, destination) =>
+      page.getByRole("button", { name: `Fahrt ${origin} nach ${destination} löschen` });
+    assert.equal(await page.getByRole("button", { name: /löschen$/i }).count(), 3);
+    const deleteSecondTrip = deleteButton("Frankfurt", "München");
+    await deleteSecondTrip.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("heading", { name: "Fahrt Frankfurt nach München löschen?" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: /2026-10-/ }).count(), 3);
+    assert.equal(await deletedTripIds.length, 0, "Opening confirmation does not delete");
+    await page.getByRole("button", { name: "Abbrechen" }).click();
+    assert.equal(await page.getByRole("heading", { name: "Fahrt Frankfurt nach München löschen?" }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: /2026-10-/ }).count(), 3);
+    assert.equal(await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).first().getAttribute("aria-pressed"), "true");
+
+    deleteFails = true;
+    await deleteSecondTrip.click();
+    await page.getByRole("button", { name: "Fahrt löschen" }).click();
+    await page.getByRole("alert").getByText("Die Fahrt konnte nicht gelöscht werden.").waitFor();
+    assert.equal(await page.getByRole("button", { name: /2026-10-/ }).count(), 3);
+    assert.equal(await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).first().getAttribute("aria-pressed"), "true");
+    assert.equal(await page.getByText("1 mögliche Begegnung:").isVisible(), true);
+
+    deleteFails = false;
+    await page.getByRole("button", { name: "Fahrt löschen" }).click();
+    await page.getByRole("button", { name: /2026-10-/ }).count().then((count) => assert.equal(count, 2));
+    assert.deepEqual(deletedTripIds, [2]);
+    assert.equal(await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).first().getAttribute("aria-pressed"), "true");
+    assert.equal(await page.getByText("1 mögliche Begegnung:").isVisible(), true);
+
+    await deleteButton("Frankfurt", "Stuttgart").click();
+    await page.getByRole("button", { name: "Fahrt löschen" }).click();
+    assert.deepEqual(deletedTripIds, [2, 1]);
+    assert.equal(await page.getByRole("button", { name: /2026-10-/ }).count(), 1);
+    assert.equal(await page.getByText("Wähle eine Fahrt aus, um mögliche Begegnungen zu sehen.").isVisible(), true);
+    assert.equal(await page.getByText("1 mögliche Begegnung:").count(), 0);
 
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(
