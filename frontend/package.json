@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prototype": "vite --open /?variant=D",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "smoke": "node scripts/run-smoke.mjs",
