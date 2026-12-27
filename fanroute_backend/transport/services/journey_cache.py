@@ -15,7 +15,8 @@ class JourneyCache:
         record = JourneySearch.objects.filter(**search).first()
         if not record:
             return None
-        return list(self._ordered(record.journeys, search))
+        journeys = list(self._ordered(record.journeys, search))
+        return journeys if record.journey_count == len(journeys) else None
 
     @transaction.atomic
     def store(
@@ -35,6 +36,8 @@ class JourneyCache:
         if answer or cache_empty:
             record, _ = JourneySearch.objects.get_or_create(**search)
             record.journeys.set(answer)
+            record.journey_count = len(answer)
+            record.save(update_fields=["journey_count"])
         else:
             JourneySearch.objects.filter(**search).delete()
         return answer

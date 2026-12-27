@@ -6,7 +6,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 from rest_framework import status
 
-from transport.models import Station, Journey
+from transport.models import Station, Journey, JourneySearch
 from transport.tests.fake_transitous import FakeTransitous, itinerary
 
 
@@ -121,6 +121,30 @@ class JourneySearchViewTestCase(TestCase):
         self.assertEqual(len(refreshed.data["journeys"]), 1)
         self.assertEqual(after_refresh.data, refreshed.data)
         self.assertEqual(len(api.params_for("/v6/plan")), 2)
+
+    def test_incomplete_cached_answer_is_fetched_again(self):
+        query = {"origin": "Frankfurt", "destination": "Munich",
+                 "datetime": "2026-03-28T14:00:00Z", "mode": "departure"}
+        for missing in ("some", "all", "legacy"):
+            with self.subTest(missing=missing):
+                JourneySearch.objects.all().delete()
+                Journey.objects.all().delete()
+                api = FakeTransitous([
+                    itinerary("2026-03-28T14:00:00Z", "2026-03-28T15:00:00Z"),
+                    itinerary("2026-03-28T15:00:00Z", "2026-03-28T16:00:00Z"),
+                ])
+                with patch("transport.services.railway.requests.get", side_effect=api):
+                    first = self.client.get(self.url, query)
+                    ids = [journey["id"] for journey in first.data["journeys"]]
+                    self.assertEqual(len(ids), 2)
+                    if missing == "legacy":
+                        JourneySearch.objects.update(journey_count=None)
+                    else:
+                        Journey.objects.filter(pk__in=ids[:1] if missing == "some" else ids).delete()
+                    repeated = self.client.get(self.url, query)
+
+                self.assertEqual(len(repeated.data["journeys"]), 2)
+                self.assertEqual(len(api.params_for("/v6/plan")), 2)
 
     def test_search_maps_and_returns_journey_with_naive_datetime(self):
         api = FakeTransitous([itinerary(

@@ -89,6 +89,7 @@ class JourneySearch(models.Model):
     earliest_time = models.DateTimeField()
     latest_time = models.DateTimeField()
     max_results = models.PositiveIntegerField()
+    journey_count = models.PositiveIntegerField(null=True)
     journeys = models.ManyToManyField(Journey, related_name="searches")
 
     class Meta:
