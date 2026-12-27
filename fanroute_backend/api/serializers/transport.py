@@ -1,3 +1,5 @@
+from zoneinfo import ZoneInfo
+
 from rest_framework import serializers
 from transport.models import Station, Leg, Journey, Trip
 
@@ -48,8 +50,8 @@ class JourneySerializer(serializers.ModelSerializer):
 
 class TripSerializer(serializers.ModelSerializer):
     journeys = JourneySerializer(many=True, read_only=True)
-    journey_ids = serializers.ListField(
-        child=serializers.IntegerField(), write_only=True, required=False
+    journey_id = serializers.PrimaryKeyRelatedField(
+        queryset=Journey.objects.all(), write_only=True
     )
     team_name = serializers.SerializerMethodField()
 
@@ -62,19 +64,43 @@ class TripSerializer(serializers.ModelSerializer):
             "destination",
             "travel_date",
             "journeys",
-            "journey_ids",
+            "journey_id",
             "team_name",
             "created_at",
         ]
-        read_only_fields = ["trip_type", "created_at", "team_name"]
+        read_only_fields = [
+            "trip_type",
+            "origin",
+            "destination",
+            "travel_date",
+            "created_at",
+            "team_name",
+        ]
 
     def get_team_name(self, obj):
         return obj.team.name if obj.team else None
 
     def create(self, validated_data):
-        journey_ids = validated_data.pop("journey_ids", [])
-        validated_data["trip_type"] = Trip.TripType.USER
-        trip = Trip.objects.create(**validated_data)
-        if journey_ids:
-            trip.journeys.set(Journey.objects.filter(id__in=journey_ids))
+        journey = validated_data.pop("journey_id")
+        trip = Trip.objects.create(
+            trip_type=Trip.TripType.USER,
+            origin=journey.origin.name,
+            destination=journey.destination.name,
+            travel_date=journey.departure_time.astimezone(
+                ZoneInfo("Europe/Berlin")
+            ).date(),
+        )
+        trip.journeys.add(journey)
         return trip
+
+    def update(self, instance, validated_data):
+        journey = validated_data.pop("journey_id", None)
+        if journey is not None:
+            instance.origin = journey.origin.name
+            instance.destination = journey.destination.name
+            instance.travel_date = journey.departure_time.astimezone(
+                ZoneInfo("Europe/Berlin")
+            ).date()
+            instance.save()
+            instance.journeys.set([journey])
+        return instance
