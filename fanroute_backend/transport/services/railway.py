@@ -1,8 +1,11 @@
 from dataclasses import dataclass
 from datetime import datetime
+from hashlib import sha256
 from typing import Optional
 from zoneinfo import ZoneInfo
 import requests
+
+from django.core.cache import cache
 
 from transport.models import Journey, JourneySearch
 from transport.services.journey_cache import JourneyCache
@@ -68,6 +71,7 @@ class RailwayService:
         max_results: int = 3,
         force_refresh: bool = False,
         cache_empty: bool = False,
+        cache_stations: bool = False,
     ) -> list[Journey]:
         """
         Answer a search from the cache, or fetch it from the API.
@@ -82,12 +86,13 @@ class RailwayService:
             max_results: Maximum number of journeys to return
             force_refresh: If True, replace the cached answer by a fresh one
             cache_empty: If True, remember searches with no matching journeys
+            cache_stations: If True, reuse successful station lookups
 
         Returns:
             List of Journey objects
         """
         mode = JourneySearch.Mode(mode)
-        endpoints = self._find_endpoints(origin, destination)
+        endpoints = self._find_endpoints(origin, destination, cache_stations=cache_stations)
         if not endpoints:
             return []
 
@@ -193,8 +198,21 @@ class RailwayService:
         }
         return best_match(self._get("/v1/geocode", params), query)
 
-    def _find_endpoints(self, origin: str, destination: str) -> Optional[Endpoints]:
+    def _find_endpoints(
+        self, origin: str, destination: str, cache_stations: bool = False
+    ) -> Optional[Endpoints]:
         """Resolve both cities of a search, or None if either has no station."""
-        start = self.find_main_station(origin)
-        end = self.find_main_station(destination)
+        def find_station(city):
+            if not cache_stations:
+                return self.find_main_station(city)
+            key = f"journey_station:{sha256(city.encode()).hexdigest()}"
+            station = cache.get(key)
+            if station is None:
+                station = self.find_main_station(city)
+                if station is not None:
+                    cache.set(key, station, timeout=None)
+            return station
+
+        start = find_station(origin)
+        end = find_station(destination)
         return Endpoints(start, end) if start and end else None

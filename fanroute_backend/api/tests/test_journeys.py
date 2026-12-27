@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from unittest.mock import patch
 
+from django.core.cache import cache
 from django.test import TestCase
 from rest_framework.test import APIClient
 from rest_framework import status
@@ -11,6 +12,7 @@ from transport.tests.fake_transitous import FakeTransitous, itinerary
 
 class JourneySearchViewTestCase(TestCase):
     def setUp(self):
+        cache.clear()
         self.client = APIClient()
         self.url = "/api/journeys/search/"
 
@@ -129,6 +131,7 @@ class JourneySearchViewTestCase(TestCase):
 
         with patch("transport.services.railway.requests.get", side_effect=api):
             result = self.client.get(self.url, query)
+            request_count = len(api.requests)
             repeated = self.client.get(self.url, query)
 
         self.assertEqual(result.status_code, 200)
@@ -137,6 +140,7 @@ class JourneySearchViewTestCase(TestCase):
         self.assertEqual(journey["origin"]["name"], "Frankfurt (Main) Hauptbahnhof")
         self.assertEqual(journey["origin"]["ibnr"], "de:06412:10")
         self.assertEqual(repeated.data, result.data)
+        self.assertEqual(len(api.requests), request_count)
         self.assertEqual(
             [p["time"] for p in api.params_for("/v6/plan")], ["2026-03-28T14:00:00+01:00"]
         )

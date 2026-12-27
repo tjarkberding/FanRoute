@@ -72,6 +72,7 @@ class JourneySearchView(APIView):
             max_results=5,
             force_refresh=refresh,
             cache_empty=True,
+            cache_stations=True,
         )
 
         serializer = JourneySerializer(journeys, many=True)
