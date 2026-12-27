@@ -1,4 +1,10 @@
-import { useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type MutableRefObject,
+} from "react";
 import { ApiError, searchJourneys } from "../api/client";
 import type { Journey } from "../types";
 
@@ -6,9 +12,29 @@ interface JourneySearchProps {
   loading: boolean;
   onSearchStart: () => void;
   onSearchComplete: (journeys: Journey[] | null) => void;
+  searchNowRef: MutableRefObject<(() => void) | null>;
 }
 
-function getBerlinDateTime() {
+function getBerlinDateTime(date: Date) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Berlin",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+
+  return {
+    date: `${value("year")}-${value("month")}-${value("day")}`,
+    time: `${value("hour")}:${value("minute")}`,
+  };
+}
+
+function getNextFullHour() {
   const now = new Date();
   const minute = Number(
     new Intl.DateTimeFormat("de-DE", {
@@ -18,23 +44,7 @@ function getBerlinDateTime() {
       .formatToParts(now)
       .find((part) => part.type === "minute")?.value,
   );
-  const nextHour = new Date(now.getTime() + (60 - minute) * 60_000);
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Berlin",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(nextHour);
-  const value = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-
-  return {
-    date: `${value("year")}-${value("month")}-${value("day")}`,
-    time: `${value("hour")}:${value("minute")}`,
-  };
+  return getBerlinDateTime(new Date(now.getTime() + (60 - minute) * 60_000));
 }
 
 function getSearchError(error: unknown): string {
@@ -69,46 +79,82 @@ export default function JourneySearch({
   loading,
   onSearchStart,
   onSearchComplete,
+  searchNowRef,
 }: JourneySearchProps) {
-  const [dateTime] = useState(getBerlinDateTime);
+  const [dateTime] = useState(getNextFullHour);
   const [origin, setOrigin] = useState("");
   const [destination, setDestination] = useState("");
   const [date, setDate] = useState(dateTime.date);
   const [time, setTime] = useState(dateTime.time);
+  const [today] = useState(() => getBerlinDateTime(new Date()).date);
   const [mode, setMode] = useState<"arrival" | "departure">("arrival");
   const [error, setError] = useState<string | null>(null);
   const [invalidFields, setInvalidFields] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(true);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-    setInvalidFields([]);
-    onSearchStart();
+  const performSearch = useCallback(
+    async (
+      searchOrigin: string,
+      searchDestination: string,
+      searchDate: string,
+      searchTime: string,
+      searchMode: "arrival" | "departure",
+    ) => {
+      setError(null);
+      setInvalidFields([]);
+      onSearchStart();
 
-    try {
-      const result = await searchJourneys(
-        origin,
-        destination,
-        `${date}T${time}:00`,
-        mode,
-      );
-      if (result.journeys.length > 0) setExpanded(false);
-      onSearchComplete(result.journeys);
-    } catch (searchError) {
-      setError(getSearchError(searchError));
-      if (
-        searchError instanceof ApiError &&
-        searchError.data &&
-        typeof searchError.data === "object" &&
-        "fields" in searchError.data &&
-        searchError.data.fields &&
-        typeof searchError.data.fields === "object"
-      ) {
-        setInvalidFields(Object.keys(searchError.data.fields));
+      try {
+        const result = await searchJourneys(
+          searchOrigin,
+          searchDestination,
+          `${searchDate}T${searchTime}:00`,
+          searchMode,
+        );
+        if (result.journeys.length > 0) setExpanded(false);
+        onSearchComplete(result.journeys);
+      } catch (searchError) {
+        setError(getSearchError(searchError));
+        if (
+          searchError instanceof ApiError &&
+          searchError.data &&
+          typeof searchError.data === "object" &&
+          "fields" in searchError.data &&
+          searchError.data.fields &&
+          typeof searchError.data.fields === "object"
+        ) {
+          setInvalidFields(Object.keys(searchError.data.fields));
+        }
+        onSearchComplete(null);
       }
-      onSearchComplete(null);
-    }
+    },
+    [onSearchComplete, onSearchStart],
+  );
+
+  const searchFromNow = useCallback(() => {
+    const current = getBerlinDateTime(new Date());
+    setDate(current.date);
+    setTime(current.time);
+    setMode("departure");
+    void performSearch(
+      origin,
+      destination,
+      current.date,
+      current.time,
+      "departure",
+    );
+  }, [destination, origin, performSearch]);
+
+  useEffect(() => {
+    searchNowRef.current = searchFromNow;
+    return () => {
+      searchNowRef.current = null;
+    };
+  }, [searchFromNow, searchNowRef]);
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void performSearch(origin, destination, date, time, mode);
   }
 
   return (
@@ -165,7 +211,7 @@ export default function JourneySearch({
             <input
               required
               type="date"
-              min={getBerlinDateTime().date}
+              min={today}
               value={date}
               onChange={(event) => setDate(event.target.value)}
               className="rounded-md border border-slate-300 px-3 py-2 font-normal"

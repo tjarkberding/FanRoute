@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getEncounters, getUserTrips } from "./api/client";
 import EncounterPanel from "./components/EncounterPanel";
 import JourneyResults from "./components/JourneyResults";
@@ -17,6 +17,7 @@ function App() {
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<Journey[] | null>(null);
   const [mobileView, setMobileView] = useState<"trips" | "details">("trips");
+  const searchNowRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     getUserTrips()
@@ -82,6 +83,7 @@ function App() {
       <main className="mx-auto max-w-5xl px-4 py-8">
         <JourneySearch
           loading={searching}
+          searchNowRef={searchNowRef}
           onSearchStart={() => {
             setSearching(true);
             setSearchResults(null);
@@ -92,6 +94,14 @@ function App() {
             setSearchResults(journeys);
           }}
         />
+        {searchResults?.length === 0 && (
+          <p
+            role="status"
+            className="mt-3 rounded-lg border border-slate-200 bg-white p-4 text-slate-700"
+          >
+            Keine Journeys gefunden.
+          </p>
+        )}
         <div className="mt-8 grid gap-8 md:grid-cols-3">
           <div
             className={`md:col-span-1 ${
@@ -125,7 +135,10 @@ function App() {
                 Journeys werden gesucht…
               </div>
             ) : searchResults !== null ? (
-              <JourneyResults journeys={searchResults} />
+              <JourneyResults
+                journeys={searchResults}
+                onSearchFromNow={() => searchNowRef.current?.()}
+              />
             ) : (
               <EncounterPanel
                 encounters={encounters}

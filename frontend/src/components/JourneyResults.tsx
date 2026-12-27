@@ -37,22 +37,45 @@ function trainLabel(journey: Journey): string {
   );
 }
 
-export default function JourneyResults({ journeys }: { journeys: Journey[] }) {
-  const [expandedId, setExpandedId] = useState<number | null>(null);
+interface JourneyResultsProps {
+  journeys: Journey[];
+  onSearchFromNow: () => void;
+}
 
-  if (journeys.length === 0) {
-    return (
-      <div className="rounded-lg border border-slate-200 bg-white p-6 text-slate-700">
-        Keine Journeys gefunden.
-      </div>
-    );
-  }
+export default function JourneyResults({
+  journeys,
+  onSearchFromNow,
+}: JourneyResultsProps) {
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [now] = useState(() => Date.now());
+
+  if (journeys.length === 0) return null;
+
+  const departedCount = journeys.filter(
+    (journey) => new Date(journey.departure_time).getTime() < now,
+  ).length;
 
   return (
     <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-200 px-4 py-3">
         <h2 className="font-semibold text-slate-900">Gefundene Journeys</h2>
       </div>
+      {departedCount > 0 && (
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span>
+            {departedCount}{" "}
+            {departedCount === 1 ? "Journey ist" : "Journeys sind"} bereits
+            abgefahren.
+          </span>
+          <button
+            type="button"
+            onClick={onSearchFromNow}
+            className="font-semibold underline"
+          >
+            Ab jetzt suchen
+          </button>
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] border-collapse text-left text-sm">
           <thead className="bg-slate-50 text-slate-600">
@@ -69,10 +92,20 @@ export default function JourneyResults({ journeys }: { journeys: Journey[] }) {
             {journeys.map((journey) => {
               const expanded = expandedId === journey.id;
               const changes = Math.max(0, journey.legs.length - 1);
+              const departed =
+                new Date(journey.departure_time).getTime() < now;
               return (
                 <Fragment key={journey.id}>
-                  <tr className="align-top text-slate-700">
-                    <td className="px-4 py-3 font-medium text-slate-900">
+                  <tr
+                    className={`align-top ${
+                      departed ? "text-slate-400" : "text-slate-700"
+                    }`}
+                  >
+                    <td
+                      className={`px-4 py-3 font-medium ${
+                        departed ? "text-slate-500" : "text-slate-900"
+                      }`}
+                    >
                       <button
                         type="button"
                         aria-expanded={expanded}
@@ -82,6 +115,11 @@ export default function JourneyResults({ journeys }: { journeys: Journey[] }) {
                         className="text-left hover:text-indigo-700"
                       >
                         {journey.origin.name} → {journey.destination.name}
+                        {departed && (
+                          <span className="ml-2 text-xs font-normal text-slate-500">
+                            schon abgefahren
+                          </span>
+                        )}
                       </button>
                     </td>
                     <td className="px-4 py-3">

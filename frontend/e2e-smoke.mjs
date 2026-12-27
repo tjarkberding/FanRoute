@@ -123,6 +123,8 @@ try {
     assert.match(await page.locator("table").innerText(), /2 Std./);
     assert.match(await page.locator("table").innerText(), /1 Umstieg/);
     assert.match(await page.locator("table").innerText(), /ICE 123, ICE 456/);
+    assert.match(await page.locator("table").innerText(), /schon abgefahren/);
+    assert.equal(await page.getByRole("button", { name: "Ab jetzt suchen" }).isVisible(), true);
     assert.equal(
       await page.getByText("Du hast noch keine Fahrten.").isVisible(),
       false,
@@ -137,14 +139,31 @@ try {
 
     await modeInput.selectOption("departure");
     const departureRequestPromise = page.waitForRequest("**/api/journeys/search/**");
+    const departureResponsePromise = page.waitForResponse("**/api/journeys/search/**");
     await page.getByRole("button", { name: "Journeys suchen" }).click();
-    const departureRequest = await departureRequestPromise;
+    const [departureRequest] = await Promise.all([
+      departureRequestPromise,
+      departureResponsePromise,
+    ]);
     assert.equal(
       new URL(departureRequest.url()).searchParams.get("mode"),
       "departure",
     );
+    const nowSearchResponse = page.waitForResponse("**/api/journeys/search/**");
+    const nowSearchRequest = page.waitForRequest("**/api/journeys/search/**");
+    await page.getByRole("button", { name: "Ab jetzt suchen" }).click();
+    const [response, nowRequest] = await Promise.all([
+      nowSearchResponse,
+      nowSearchRequest,
+    ]);
+    assert.equal(response.status(), 200);
+    assert.equal(
+      new URL(nowRequest.url()).searchParams.get("mode"),
+      "departure",
+    );
 
     await page.getByRole("button", { name: /Suche ändern/ }).click();
+    assert.equal(await modeInput.inputValue(), "departure");
     await originInput.fill("Atlantis");
     await page.getByRole("button", { name: "Journeys suchen" }).click();
     await page.getByRole("alert").getByText(/Atlantis/).waitFor();
@@ -162,7 +181,14 @@ try {
     await destinationInput.fill("Stuttgart");
     await originInput.fill("Leere Suche");
     await page.getByRole("button", { name: "Journeys suchen" }).click();
-    await page.getByText("Keine Journeys gefunden.", { exact: true }).waitFor();
+    const noJourneys = page.getByText("Keine Journeys gefunden.", { exact: true });
+    await noJourneys.waitFor();
+    assert.equal(
+      await noJourneys.evaluate(
+        (element) => element.previousElementSibling?.id === "journey-search",
+      ),
+      true,
+    );
 
     await originInput.fill("Offline");
     await page.getByRole("button", { name: "Journeys suchen" }).click();
