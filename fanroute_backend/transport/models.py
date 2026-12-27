@@ -1,9 +1,12 @@
 from django.db import models
 from django.core.exceptions import ValidationError
 
+# Shared because a user's Trip copies its station names.
+STATION_NAME_MAX_LENGTH = 200
+
 
 class Station(models.Model):
-    name = models.CharField(max_length=200)
+    name = models.CharField(max_length=STATION_NAME_MAX_LENGTH)
     stop_id = models.CharField(max_length=255, unique=True)
 
     def __str__(self) -> str:
@@ -116,8 +119,8 @@ class Trip(models.Model):
         USER = "USER", "User Trip"
 
     trip_type = models.CharField(max_length=10, choices=TripType.choices)
-    origin = models.CharField(max_length=200)
-    destination = models.CharField(max_length=200)
+    origin = models.CharField(max_length=STATION_NAME_MAX_LENGTH)
+    destination = models.CharField(max_length=STATION_NAME_MAX_LENGTH)
     travel_date = models.DateField()
     journeys = models.ManyToManyField(Journey, related_name="trips", blank=True)
 
