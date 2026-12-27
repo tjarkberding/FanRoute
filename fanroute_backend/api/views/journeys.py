@@ -1,10 +1,10 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 
-from transport.services.railway import RailwayService
+from transport.services.railway import BERLIN_TIME, RailwayService
 from api.serializers.transport import JourneySerializer
 
 
@@ -50,6 +50,9 @@ class JourneySearchView(APIView):
             )
 
         try:
+            if target_time.utcoffset() is None:
+                target_time = target_time.replace(tzinfo=BERLIN_TIME)
+            target_time = target_time.astimezone(timezone.utc)
             window_hours = int(request.query_params.get("window_hours", 4))
             if window_hours <= 0:
                 raise ValueError

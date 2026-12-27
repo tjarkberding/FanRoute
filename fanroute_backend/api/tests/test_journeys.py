@@ -115,6 +115,41 @@ class JourneySearchViewTestCase(TestCase):
                      ((13, 15) if mode == "departure" else (13, 11))],
                 )
 
+    def test_arrival_window_spans_spring_clock_change(self):
+        api = FakeTransitous([
+            itinerary("2026-03-28T23:00:00+01:00", "2026-03-29T00:45:00+01:00"),
+            itinerary("2026-03-28T23:00:00+01:00", "2026-03-29T00:15:00+01:00"),
+        ])
+        query = {"origin": "Frankfurt", "destination": "Munich",
+                 "datetime": "2026-03-29T05:30:00", "mode": "arrival"}
+
+        with patch("transport.services.railway.requests.get", side_effect=api):
+            for value in ("2026-03-29T05:30:00", "2026-03-29T05:30:00+02:00"):
+                with self.subTest(value=value):
+                    result = self.client.get(self.url, {**query, "datetime": value})
+                    self.assertEqual(result.status_code, 200)
+                    self.assertEqual(
+                        [j["arrival_time"] for j in result.data["journeys"]],
+                        ["2026-03-28T23:45:00Z"],
+                    )
+
+    def test_departure_window_spans_autumn_clock_change(self):
+        api = FakeTransitous([
+            itinerary("2026-10-25T04:45:00+01:00", "2026-10-25T06:00:00+01:00"),
+            itinerary("2026-10-25T04:15:00+01:00", "2026-10-25T06:00:00+01:00"),
+        ])
+        query = {"origin": "Frankfurt", "destination": "Munich",
+                 "datetime": "2026-10-25T01:30:00", "mode": "departure"}
+
+        with patch("transport.services.railway.requests.get", side_effect=api):
+            result = self.client.get(self.url, query)
+
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(
+            [j["departure_time"] for j in result.data["journeys"]],
+            ["2026-10-25T03:15:00Z"],
+        )
+
     def test_invalid_window_returns_400(self):
         with patch("transport.services.railway.requests.get", side_effect=FakeTransitous()):
             for window in ("not-a-number", "0", "-1", "999999999999999999999999999999"):
@@ -189,7 +224,7 @@ class JourneySearchViewTestCase(TestCase):
         self.assertEqual(repeated.data, result.data)
         self.assertEqual(len(api.requests), request_count)
         self.assertEqual(
-            [p["time"] for p in api.params_for("/v6/plan")], ["2026-03-28T14:00:00+01:00"]
+            [p["time"] for p in api.params_for("/v6/plan")], ["2026-03-28T13:00:00+00:00"]
         )
 
     def test_search_requires_origin_destination_datetime(self):
