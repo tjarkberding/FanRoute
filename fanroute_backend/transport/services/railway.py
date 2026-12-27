@@ -24,6 +24,12 @@ BERLIN_TIME = ZoneInfo("Europe/Berlin")
 MAIN_STATION_MODES = "HIGHSPEED_RAIL,LONG_DISTANCE,REGIONAL_RAIL"
 
 
+class UnknownPlacesError(Exception):
+    def __init__(self, fields: dict[str, str]):
+        self.fields = fields
+        super().__init__(fields)
+
+
 @dataclass(frozen=True)
 class MainStation:
     """The station a city name resolves to."""
@@ -95,8 +101,6 @@ class RailwayService:
         """
         mode = JourneySearch.Mode(mode)
         endpoints = self._find_endpoints(origin, destination, cache_stations=cache_stations)
-        if not endpoints:
-            return []
 
         search = {
             **endpoints.search_keys,
@@ -130,8 +134,9 @@ class RailwayService:
         arrival_time: Optional[datetime] = None,
         results: int = 5,
     ) -> list[dict]:
-        endpoints = self._find_endpoints(start, destination)
-        if not endpoints:
+        try:
+            endpoints = self._find_endpoints(start, destination)
+        except UnknownPlacesError:
             return []
 
         return self._plan_journeys(
@@ -202,8 +207,8 @@ class RailwayService:
 
     def _find_endpoints(
         self, origin: str, destination: str, cache_stations: bool = False
-    ) -> Optional[Endpoints]:
-        """Resolve both cities of a search, or None if either has no station."""
+    ) -> Endpoints:
+        """Resolve both cities of a search."""
         def find_station(city):
             if not cache_stations:
                 return self.find_main_station(city)
@@ -217,4 +222,11 @@ class RailwayService:
 
         start = find_station(origin)
         end = find_station(destination)
-        return Endpoints(start, end) if start and end else None
+        fields = {}
+        if not start:
+            fields["origin"] = origin
+        if not end:
+            fields["destination"] = destination
+        if fields:
+            raise UnknownPlacesError(fields)
+        return Endpoints(start, end)

@@ -16,6 +16,19 @@ class JourneySearchViewTestCase(TestCase):
         self.client = APIClient()
         self.url = "/api/journeys/search/"
 
+    def test_unknown_origin_returns_its_field_and_entered_text(self):
+        query = {"origin": "Nowhere", "destination": "Munich",
+                 "datetime": "2026-03-28T14:00:00Z"}
+
+        with patch("transport.services.railway.requests.get", side_effect=FakeTransitous()):
+            response = self.client.get(self.url, query)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data, {
+            "code": "unknown_places",
+            "fields": {"origin": "Nowhere"},
+        })
+
     def test_departure_search_excludes_journeys_before_requested_time(self):
         api = FakeTransitous([
             itinerary("2026-03-28T13:59:00+01:00", "2026-03-28T15:00:00+01:00"),
