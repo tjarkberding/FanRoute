@@ -13,7 +13,7 @@ A single ride on one vehicle (train, tram or bus) between two stops, as part of 
 _Avoid_: Segment
 
 **Trip**:
-A plan to travel between two places on one date, holding one or more **Journey options**. It belongs either to the user or to a **Fan group**.
+A plan to travel between two places on one date, holding one or more **Journey options**. It belongs either to the user or to a **Fan group**. A user's Trip holds exactly one Journey option, the one they chose; a Fan group's Trip can hold several, because it is unknown which one the group will ride.
 
 **Journey option**:
 A **Journey** that a **Trip** might take. The options of a Trip are alternatives: only one is actually ridden.
