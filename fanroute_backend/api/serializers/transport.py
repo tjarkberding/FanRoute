@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from transport.models import Station, Leg, Journey, Trip
+from transport.services.trip import save_user_trip
 
 
 class StationSerializer(serializers.ModelSerializer):
@@ -48,8 +49,8 @@ class JourneySerializer(serializers.ModelSerializer):
 
 class TripSerializer(serializers.ModelSerializer):
     journeys = JourneySerializer(many=True, read_only=True)
-    journey_ids = serializers.ListField(
-        child=serializers.IntegerField(), write_only=True, required=False
+    journey_id = serializers.PrimaryKeyRelatedField(
+        queryset=Journey.objects.all(), write_only=True
     )
     team_name = serializers.SerializerMethodField()
 
@@ -62,19 +63,36 @@ class TripSerializer(serializers.ModelSerializer):
             "destination",
             "travel_date",
             "journeys",
-            "journey_ids",
+            "journey_id",
             "team_name",
             "created_at",
         ]
-        read_only_fields = ["trip_type", "created_at", "team_name"]
+        read_only_fields = [
+            "trip_type",
+            "origin",
+            "destination",
+            "travel_date",
+            "created_at",
+            "team_name",
+        ]
 
     def get_team_name(self, obj):
         return obj.team.name if obj.team else None
 
+    def validate(self, attrs):
+        extra_fields = set(self.initial_data) - {"journey_id"}
+        if extra_fields:
+            raise serializers.ValidationError(
+                {field: "This field is not allowed." for field in extra_fields}
+            )
+        if self.instance is not None and "journey_id" not in attrs:
+            raise serializers.ValidationError({"journey_id": "This field is required."})
+        return attrs
+
     def create(self, validated_data):
-        journey_ids = validated_data.pop("journey_ids", [])
-        validated_data["trip_type"] = Trip.TripType.USER
-        trip = Trip.objects.create(**validated_data)
-        if journey_ids:
-            trip.journeys.set(Journey.objects.filter(id__in=journey_ids))
-        return trip
+        journey = validated_data.pop("journey_id")
+        return save_user_trip(journey)
+
+    def update(self, instance, validated_data):
+        journey = validated_data.pop("journey_id")
+        return save_user_trip(journey, instance)
