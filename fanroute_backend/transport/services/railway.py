@@ -22,6 +22,7 @@ USER_AGENT = f"{APP_NAME}/{APP_VERSION} (+{APP_CONTACT})"
 BERLIN_TIME = ZoneInfo("Europe/Berlin")
 # Geocoding is restricted to rail so that bus stops cannot outrank a main station.
 MAIN_STATION_MODES = "HIGHSPEED_RAIL,LONG_DISTANCE,REGIONAL_RAIL"
+REQUEST_TIMEOUT = 10
 
 
 class UnknownPlacesError(Exception):
@@ -167,7 +168,8 @@ class RailwayService:
 
     def _get(self, path: str, params: dict):
         response = requests.get(
-            f"{self.BASE_URL}{path}", params=params, headers={"User-Agent": USER_AGENT}
+            f"{self.BASE_URL}{path}", params=params, headers={"User-Agent": USER_AGENT},
+            timeout=REQUEST_TIMEOUT,
         )
         response.raise_for_status()
         return response.json()

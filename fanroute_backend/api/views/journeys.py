@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+import requests
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -83,6 +84,11 @@ class JourneySearchView(APIView):
             return Response(
                 {"code": "unknown_places", "fields": exc.fields},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+        except requests.RequestException:
+            return Response(
+                {"code": "timetable_unavailable"},
+                status=status.HTTP_502_BAD_GATEWAY,
             )
 
         serializer = JourneySerializer(journeys, many=True)
