@@ -97,6 +97,18 @@ class TripViewSetTestCase(TestCase):
                 response = self.client.post(self.list_url, data, format="json")
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_create_trip_rejects_other_input_fields(self):
+        journey = self.search_journey()
+
+        response = self.client.post(
+            self.list_url,
+            {"journey_id": journey["id"], "origin": "Spoofed origin"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(Trip.objects.exists())
+
     def test_update_trip_cannot_override_journey_or_derived_fields(self):
         journey = self.search_journey()
         second_journey = self.search_journey(
@@ -120,13 +132,12 @@ class TripViewSetTestCase(TestCase):
             format="json",
         )
 
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["origin"], "Frankfurt (Main) Hauptbahnhof")
-        self.assertEqual(response.data["destination"], "München Hbf")
-        self.assertEqual(response.data["travel_date"], "2026-03-29")
-        self.assertEqual(
-            [option["id"] for option in response.data["journeys"]], [journey["id"]]
-        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        trip = Trip.objects.get(id=trip_id)
+        self.assertEqual(trip.origin, "Frankfurt (Main) Hauptbahnhof")
+        self.assertEqual(trip.destination, "München Hbf")
+        self.assertEqual(trip.travel_date.isoformat(), "2026-03-29")
+        self.assertEqual(list(trip.journeys.values_list("id", flat=True)), [journey["id"]])
 
         response = self.client.patch(
             f"{self.list_url}{trip_id}/",

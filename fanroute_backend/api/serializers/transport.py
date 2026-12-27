@@ -1,7 +1,6 @@
-from zoneinfo import ZoneInfo
-
 from rest_framework import serializers
 from transport.models import Station, Leg, Journey, Trip
+from transport.services.trip import save_user_trip
 
 
 class StationSerializer(serializers.ModelSerializer):
@@ -80,27 +79,20 @@ class TripSerializer(serializers.ModelSerializer):
     def get_team_name(self, obj):
         return obj.team.name if obj.team else None
 
+    def validate(self, attrs):
+        extra_fields = set(self.initial_data) - {"journey_id"}
+        if extra_fields:
+            raise serializers.ValidationError(
+                {field: "This field is not allowed." for field in extra_fields}
+            )
+        if self.instance is not None and "journey_id" not in attrs:
+            raise serializers.ValidationError({"journey_id": "This field is required."})
+        return attrs
+
     def create(self, validated_data):
         journey = validated_data.pop("journey_id")
-        trip = Trip.objects.create(
-            trip_type=Trip.TripType.USER,
-            origin=journey.origin.name,
-            destination=journey.destination.name,
-            travel_date=journey.departure_time.astimezone(
-                ZoneInfo("Europe/Berlin")
-            ).date(),
-        )
-        trip.journeys.add(journey)
-        return trip
+        return save_user_trip(journey)
 
     def update(self, instance, validated_data):
-        journey = validated_data.pop("journey_id", None)
-        if journey is not None:
-            instance.origin = journey.origin.name
-            instance.destination = journey.destination.name
-            instance.travel_date = journey.departure_time.astimezone(
-                ZoneInfo("Europe/Berlin")
-            ).date()
-            instance.save()
-            instance.journeys.set([journey])
-        return instance
+        journey = validated_data.pop("journey_id")
+        return save_user_trip(journey, instance)
