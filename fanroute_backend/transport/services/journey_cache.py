@@ -39,4 +39,5 @@ class JourneyCache:
 
     def _ordered(self, journeys, search: dict):
         time_field = JourneySearch.Mode(search["mode"]).time_field
-        return journeys.order_by(f"-{time_field}", "pk")
+        ordering = f"-{time_field}" if search["mode"] == JourneySearch.Mode.ARRIVAL else time_field
+        return journeys.order_by(ordering, "pk")

@@ -29,6 +29,77 @@ class JourneySearchViewTestCase(TestCase):
         self.assertEqual(len(result.data["journeys"]), 1)
         self.assertEqual(result.data["journeys"][0]["departure_time"], "2026-03-28T13:00:00Z")
 
+    def test_departure_search_keeps_five_earliest_in_default_window(self):
+        api = FakeTransitous([
+            itinerary(f"2026-03-28T{hour:02}:00:00Z", f"2026-03-28T{hour + 1:02}:00:00Z")
+            for hour in (17, 15, 13, 16, 14, 12, 18)
+        ])
+        query = {"origin": "Frankfurt", "destination": "Munich",
+                 "datetime": "2026-03-28T13:00:00Z", "mode": "departure"}
+
+        with patch("transport.services.railway.requests.get", side_effect=api):
+            result = self.client.get(self.url, query)
+            repeated = self.client.get(self.url, query)
+
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(
+            [j["departure_time"] for j in result.data["journeys"]],
+            [f"2026-03-28T{hour:02}:00:00Z" for hour in (13, 14, 15, 16, 17)],
+        )
+        self.assertEqual(repeated.data, result.data)
+        self.assertEqual(len(api.params_for("/v6/plan")), 1)
+
+    def test_arrival_search_keeps_five_latest_in_default_window(self):
+        api = FakeTransitous([
+            itinerary(f"2026-03-28T{hour - 1:02}:00:00Z", f"2026-03-28T{hour:02}:00:00Z")
+            for hour in (13, 11, 17, 12, 14, 16, 15, 18)
+        ])
+        query = {"origin": "Frankfurt", "destination": "Munich",
+                 "datetime": "2026-03-28T17:00:00Z", "mode": "arrival"}
+
+        with patch("transport.services.railway.requests.get", side_effect=api):
+            result = self.client.get(self.url, query)
+            repeated = self.client.get(self.url, query)
+
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(
+            [j["arrival_time"] for j in result.data["journeys"]],
+            [f"2026-03-28T{hour:02}:00:00Z" for hour in (17, 16, 15, 14, 13)],
+        )
+        self.assertEqual(repeated.data, result.data)
+        self.assertEqual(len(api.params_for("/v6/plan")), 1)
+
+    def test_custom_window_includes_both_boundaries_in_each_mode(self):
+        for mode, times in (("departure", (12, 13, 15, 16)), ("arrival", (10, 11, 13, 14))):
+            with self.subTest(mode=mode):
+                api = FakeTransitous([
+                    itinerary(
+                        f"2026-03-28T{hour:02}:00:00Z",
+                        f"2026-03-28T{hour:02}:00:00Z",
+                    ) for hour in times
+                ])
+                query = {"origin": "Frankfurt", "destination": "Munich",
+                         "datetime": "2026-03-28T13:00:00Z",
+                         "mode": mode, "window_hours": "2"}
+                with patch("transport.services.railway.requests.get", side_effect=api):
+                    result = self.client.get(self.url, query)
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(
+                    [j[f"{mode}_time"] for j in result.data["journeys"]],
+                    [f"2026-03-28T{hour:02}:00:00Z" for hour in
+                     ((13, 15) if mode == "departure" else (13, 11))],
+                )
+
+    def test_invalid_window_returns_400(self):
+        with patch("transport.services.railway.requests.get", side_effect=FakeTransitous()):
+            for window in ("not-a-number", "0", "-1", "999999999999999999999999999999"):
+                with self.subTest(window=window):
+                    response = self.client.get(self.url, {
+                        "origin": "Frankfurt", "destination": "Munich",
+                        "datetime": "2026-03-28T13:00:00Z", "window_hours": window,
+                    })
+                    self.assertEqual(response.status_code, 400)
+
     def test_search_maps_and_returns_journey_with_naive_datetime(self):
         api = FakeTransitous([itinerary(
             "2026-03-28T09:00:00+01:00", "2026-03-28T13:30:00+01:00"

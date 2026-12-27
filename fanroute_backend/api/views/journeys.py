@@ -15,7 +15,7 @@ class JourneySearchView(APIView):
         &destination=Munich
         &datetime=2026-03-28T14:00:00
         &mode=arrival|departure
-        &window_hours=2
+        &window_hours=4
         &refresh=false
     """
 
@@ -24,7 +24,6 @@ class JourneySearchView(APIView):
         destination = request.query_params.get("destination")
         datetime_str = request.query_params.get("datetime")
         mode = request.query_params.get("mode", "arrival")
-        window_hours = int(request.query_params.get("window_hours", 2))
         refresh = request.query_params.get("refresh", "false").lower() == "true"
 
         # Validation
@@ -50,15 +49,27 @@ class JourneySearchView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        window = timedelta(hours=window_hours)
+        try:
+            window_hours = int(request.query_params.get("window_hours", 4))
+            if window_hours <= 0:
+                raise ValueError
+            window = timedelta(hours=window_hours)
+            earliest_time = target_time - window if mode == "arrival" else target_time
+            latest_time = target_time if mode == "arrival" else target_time + window
+        except (ValueError, OverflowError):
+            return Response(
+                {"error": "window_hours must be a positive number of hours"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         service = RailwayService()
         journeys = service.get_or_fetch_journeys(
             origin=origin,
             destination=destination,
-            earliest_time=target_time - window if mode == "arrival" else target_time,
-            latest_time=target_time if mode == "arrival" else target_time + window,
+            earliest_time=earliest_time,
+            latest_time=latest_time,
             mode=mode,
+            max_results=5,
             force_refresh=refresh,
         )
 
