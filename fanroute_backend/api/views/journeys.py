@@ -1,10 +1,11 @@
 from datetime import datetime, timedelta, timezone
 
+import requests
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 
-from transport.services.railway import BERLIN_TIME, RailwayService
+from transport.services.railway import BERLIN_TIME, RailwayService, UnknownPlacesError
 from api.serializers.transport import JourneySerializer
 
 
@@ -66,18 +67,29 @@ class JourneySearchView(APIView):
             )
 
         service = RailwayService()
-        journeys = service.get_or_fetch_journeys(
-            origin=origin,
-            destination=destination,
-            earliest_time=earliest_time,
-            latest_time=latest_time,
-            mode=mode,
-            max_results=5,
-            force_refresh=refresh,
-            cache_empty=True,
-            cache_stations=True,
-            fetch_results=10,
-        )
+        try:
+            journeys = service.get_or_fetch_journeys(
+                origin=origin,
+                destination=destination,
+                earliest_time=earliest_time,
+                latest_time=latest_time,
+                mode=mode,
+                max_results=5,
+                force_refresh=refresh,
+                cache_empty=True,
+                cache_stations=True,
+                fetch_results=10,
+            )
+        except UnknownPlacesError as exc:
+            return Response(
+                {"code": "unknown_places", "fields": exc.fields},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except requests.RequestException:
+            return Response(
+                {"code": "timetable_unavailable"},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
 
         serializer = JourneySerializer(journeys, many=True)
         return Response({"journeys": serializer.data})

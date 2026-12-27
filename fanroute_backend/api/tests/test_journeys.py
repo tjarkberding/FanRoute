@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from unittest.mock import patch
 
+import requests
 from django.core.cache import cache
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -15,6 +16,78 @@ class JourneySearchViewTestCase(TestCase):
         cache.clear()
         self.client = APIClient()
         self.url = "/api/journeys/search/"
+
+    def test_unknown_origin_returns_its_field_and_entered_text(self):
+        query = {"origin": "Nowhere", "destination": "Munich",
+                 "datetime": "2026-03-28T14:00:00Z"}
+
+        with patch("transport.services.railway.requests.get", side_effect=FakeTransitous()):
+            response = self.client.get(self.url, query)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data, {
+            "code": "unknown_places",
+            "fields": {"origin": "Nowhere"},
+        })
+
+    def test_unknown_destination_or_both_places_are_reported(self):
+        for origin, destination, fields in (
+            ("Frankfurt", "Nowhere", {"destination": "Nowhere"}),
+            (" Missing origin ", "Missing destination", {
+                "origin": " Missing origin ", "destination": "Missing destination",
+            }),
+        ):
+            with self.subTest(fields=fields):
+                query = {"origin": origin, "destination": destination,
+                         "datetime": "2026-03-28T14:00:00Z"}
+                with patch("transport.services.railway.requests.get", side_effect=FakeTransitous()):
+                    response = self.client.get(self.url, query)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data, {"code": "unknown_places", "fields": fields})
+
+    def test_transitous_failures_return_502_at_lookup_and_planning(self):
+        query = {"origin": "Frankfurt", "destination": "Munich",
+                 "datetime": "2026-03-28T14:00:00Z"}
+        for path in ("/v1/geocode", "/v6/plan"):
+            for failure in ("http", "timeout", "connection"):
+                with self.subTest(path=path, failure=failure):
+                    cache.clear()
+                    api = FakeTransitous()
+
+                    def failing_api(url, **kwargs):
+                        if url.endswith(path):
+                            if failure == "timeout":
+                                raise requests.Timeout()
+                            if failure == "connection":
+                                raise requests.ConnectionError()
+                            response = api(url, **kwargs)
+                            response.raise_for_status.side_effect = requests.HTTPError()
+                            return response
+                        return api(url, **kwargs)
+
+                    with patch("transport.services.railway.requests.get", side_effect=failing_api):
+                        response = self.client.get(self.url, query)
+                    self.assertEqual(response.status_code, 502)
+                    self.assertEqual(response.data, {"code": "timetable_unavailable"})
+
+    def test_transitous_requests_have_a_timeout(self):
+        api = FakeTransitous()
+        query = {"origin": "Frankfurt", "destination": "Munich",
+                 "datetime": "2026-03-28T14:00:00Z"}
+        paths = []
+
+        def timed_api(url, **kwargs):
+            self.assertGreater(kwargs["timeout"], 0)
+            paths.append(url.rsplit("/", 1)[-1])
+            return api(url, **kwargs)
+
+        with patch("transport.services.railway.requests.get", side_effect=timed_api):
+            response = self.client.get(self.url, query)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["journeys"], [])
+        self.assertIn("geocode", paths)
+        self.assertIn("plan", paths)
 
     def test_departure_search_excludes_journeys_before_requested_time(self):
         api = FakeTransitous([

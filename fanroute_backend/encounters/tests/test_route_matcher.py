@@ -5,6 +5,7 @@ from django.test import TestCase
 
 from football.models import Team, Match
 from transport.models import Station, Journey, Trip
+from transport.tests.fake_transitous import FakeTransitous
 from encounters.services.route_matcher import find_away_routes_for_match
 
 
@@ -38,6 +39,14 @@ class RouteMatcherTestCase(TestCase):
             ).exists(),
             "Trip (AWAY) should be created even with no journeys",
         )
+        self.assertEqual(result.journeys.count(), 0)
+
+    def test_unknown_place_still_creates_away_trip_without_journeys(self):
+        with patch("transport.services.railway.requests.get", side_effect=FakeTransitous()):
+            result = find_away_routes_for_match(self.match.id)
+
+        self.assertEqual(result.trip_type, Trip.TripType.AWAY)
+        self.assertEqual(result.match, self.match)
         self.assertEqual(result.journeys.count(), 0)
 
     @patch("transport.services.railway.RailwayService.get_or_fetch_journeys")

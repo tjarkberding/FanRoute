@@ -3,7 +3,7 @@ from django.db import transaction
 
 from football.models import Match
 from transport.models import Journey, Trip
-from transport.services.railway import RailwayService
+from transport.services.railway import RailwayService, UnknownPlacesError
 
 
 def find_away_routes_for_match(match_id: int) -> Trip:
@@ -23,14 +23,17 @@ def find_away_routes_for_match(match_id: int) -> Trip:
     latest_arrival = kickoff
 
     railway_service = RailwayService()
-    journeys = railway_service.get_or_fetch_journeys(
-        origin=origin,
-        destination=destination,
-        earliest_time=earliest_arrival,
-        latest_time=latest_arrival,
-        mode="arrival",
-        max_results=3,
-    )
+    try:
+        journeys = railway_service.get_or_fetch_journeys(
+            origin=origin,
+            destination=destination,
+            earliest_time=earliest_arrival,
+            latest_time=latest_arrival,
+            mode="arrival",
+            max_results=3,
+        )
+    except UnknownPlacesError:
+        journeys = []
 
     with transaction.atomic():
         trip, _ = Trip.objects.get_or_create(
