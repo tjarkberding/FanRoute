@@ -92,6 +92,26 @@ class TripViewSetTestCase(TestCase):
         trip = Trip.objects.get(id=response.data["id"])
         self.assertEqual(trip.journeys.count(), 1)
 
+    def test_create_trip_with_200_character_station_names(self):
+        origin = "A" * 200
+        destination = "B" * 200
+        journey = self.search_journey(
+            origin=place("de:11000:900003201", origin),
+            destination=place("de:02000:8096001", destination),
+        )
+
+        response = self.client.post(
+            self.list_url, {"journey_id": journey["id"]}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["origin"], origin)
+        self.assertEqual(response.data["destination"], destination)
+        trip = self.client.get(f"{self.list_url}{response.data['id']}/")
+        self.assertEqual(trip.status_code, status.HTTP_200_OK)
+        self.assertEqual(trip.data["origin"], origin)
+        self.assertEqual(trip.data["destination"], destination)
+
     def test_create_trip_requires_a_known_journey_id(self):
         for data in ({}, {"journey_id": 99999}):
             with self.subTest(data=data):

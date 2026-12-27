@@ -116,8 +116,8 @@ class Trip(models.Model):
         USER = "USER", "User Trip"
 
     trip_type = models.CharField(max_length=10, choices=TripType.choices)
-    origin = models.CharField(max_length=100)
-    destination = models.CharField(max_length=100)
+    origin = models.CharField(max_length=200)
+    destination = models.CharField(max_length=200)
     travel_date = models.DateField()
     journeys = models.ManyToManyField(Journey, related_name="trips", blank=True)
 
