@@ -45,23 +45,6 @@ class JourneySearchViewTestCase(TestCase):
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.data, {"code": "unknown_places", "fields": fields})
 
-    def test_timetable_timeout_returns_502(self):
-        api = FakeTransitous()
-        query = {"origin": "Frankfurt", "destination": "Munich",
-                 "datetime": "2026-03-28T14:00:00Z"}
-
-        def timeout_plan(url, **kwargs):
-            if url.endswith("/v6/plan"):
-                raise requests.Timeout()
-            return api(url, **kwargs)
-
-        self.client.raise_request_exception = False
-        with patch("transport.services.railway.requests.get", side_effect=timeout_plan):
-            response = self.client.get(self.url, query)
-
-        self.assertEqual(response.status_code, 502)
-        self.assertEqual(response.data, {"code": "timetable_unavailable"})
-
     def test_transitous_failures_return_502_at_lookup_and_planning(self):
         query = {"origin": "Frankfurt", "destination": "Munich",
                  "datetime": "2026-03-28T14:00:00Z"}
