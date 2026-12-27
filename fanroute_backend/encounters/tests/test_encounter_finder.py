@@ -529,8 +529,8 @@ class FindEncountersForTripTestCase(TestCase):
         self.assertEqual(len(encounters), 1)
         self.assertEqual(len(encounters[0]["legs"]), 1)
 
-    def test_no_encounters_when_different_travel_dates(self):
-        """No encounters between trips on different dates"""
+    def test_no_encounters_when_travel_dates_are_more_than_one_day_apart(self):
+        """Trips more than one day apart have no encounters"""
         user_trip = Trip.objects.create(
             trip_type=Trip.TripType.USER,
             origin="Berlin",
@@ -539,7 +539,7 @@ class FindEncountersForTripTestCase(TestCase):
         )
         user_trip.journeys.add(self.journey_1)
 
-        # AWAY trip on a different date
+        # AWAY trip more than one day away
         different_kickoff = datetime(2025, 3, 20, 15, 30, tzinfo=timezone.utc)
         different_match = Match.objects.create(
             external_id=99999,
@@ -557,7 +557,7 @@ class FindEncountersForTripTestCase(TestCase):
         )
         away_trip.journeys.add(self.journey_2)
 
-        # Create matching legs (but on different dates)
+        # Create matching legs (but on trips more than one day apart)
         Leg.objects.create(
             journey=self.journey_1,
             origin=self.station_a,

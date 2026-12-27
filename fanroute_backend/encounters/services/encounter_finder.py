@@ -78,7 +78,7 @@ def _contains(option: tuple, stretch: tuple) -> bool:
 
 
 def find_encounters_for_trip(trip_id: int) -> list[dict]:
-    """Calculate encounters without persisting results.
+    """Compare with Fan group Trips dated from one day before to one day after this Trip.
 
     Identical journey options are represented by their lowest-id journey.
     Besides pairwise maximal stretches, include their nonempty contiguous
