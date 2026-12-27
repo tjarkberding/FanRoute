@@ -231,11 +231,11 @@ class EncounterCalculationTests(TestCase):
             travel_date=self.start.date(),
         )
         other_user.journeys.add(first)
-        later = Trip.objects.create(
+        farther_away = Trip.objects.create(
             trip_type=Trip.TripType.AWAY, origin="A", destination="G",
-            travel_date=self.start.date() + timedelta(days=1), match=self.fans.match,
+            travel_date=self.start.date() + timedelta(days=2), match=self.fans.match,
         )
-        later.journeys.add(first)
+        farther_away.journeys.add(first)
         results = find_encounters_for_trip(self.user.pk)
         self.assertEqual(
             ["".join(leg.train_number for leg in result["legs"]) for result in results],

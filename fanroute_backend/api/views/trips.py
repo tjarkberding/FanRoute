@@ -24,7 +24,7 @@ class TripViewSet(viewsets.ModelViewSet):
         """
         GET /api/trips/{id}/encounters/
 
-        Find all encounters between this trip and away fans on the same day.
+        Find all encounters between this trip and away fans within neighboring dates.
         """
         trip = self.get_object()
         encounters = find_encounters_for_trip(trip.id)

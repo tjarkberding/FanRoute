@@ -1,3 +1,4 @@
+from datetime import timedelta
 from fractions import Fraction
 
 from django.db.models import Prefetch
@@ -89,7 +90,13 @@ def find_encounters_for_trip(trip_id: int) -> list[dict]:
     prefetch = Prefetch("journeys", queryset=journeys)
     trip = Trip.objects.prefetch_related(prefetch).get(pk=trip_id)
     other_trips = (
-        Trip.objects.filter(trip_type=Trip.TripType.AWAY, travel_date=trip.travel_date)
+        Trip.objects.filter(
+            trip_type=Trip.TripType.AWAY,
+            travel_date__range=(
+                trip.travel_date - timedelta(days=1),
+                trip.travel_date + timedelta(days=1),
+            ),
+        )
         .exclude(pk=trip_id)
         .order_by("pk")
         .prefetch_related(prefetch)
