@@ -51,6 +51,29 @@ class JourneySearchViewTestCase(TestCase):
         self.assertEqual(repeated.data, result.data)
         self.assertEqual(len(api.params_for("/v6/plan")), 1)
 
+    def test_search_fetches_extra_itineraries_to_fill_five_results(self):
+        first = itinerary("2026-03-28T13:00:00Z", "2026-03-28T14:00:00Z")
+        api = FakeTransitous([
+            first, first,
+            itinerary("2026-03-28T12:00:00Z", "2026-03-28T13:00:00Z"),
+            *[
+                itinerary(f"2026-03-28T{hour:02}:00:00Z", f"2026-03-28T{hour + 1:02}:00:00Z")
+                for hour in (14, 15, 16, 17)
+            ],
+        ])
+        query = {"origin": "Frankfurt", "destination": "Munich",
+                 "datetime": "2026-03-28T13:00:00Z", "mode": "departure"}
+
+        with patch("transport.services.railway.requests.get", side_effect=api):
+            result = self.client.get(self.url, query)
+
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(
+            [j["departure_time"] for j in result.data["journeys"]],
+            [f"2026-03-28T{hour:02}:00:00Z" for hour in (13, 14, 15, 16, 17)],
+        )
+        self.assertEqual([p["numItineraries"] for p in api.params_for("/v6/plan")], [10])
+
     def test_arrival_search_keeps_five_latest_in_default_window(self):
         api = FakeTransitous([
             itinerary(f"2026-03-28T{hour - 1:02}:00:00Z", f"2026-03-28T{hour:02}:00:00Z")

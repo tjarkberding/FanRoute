@@ -72,6 +72,7 @@ class RailwayService:
         force_refresh: bool = False,
         cache_empty: bool = False,
         cache_stations: bool = False,
+        fetch_results: Optional[int] = None,
     ) -> list[Journey]:
         """
         Answer a search from the cache, or fetch it from the API.
@@ -87,6 +88,7 @@ class RailwayService:
             force_refresh: If True, replace the cached answer by a fresh one
             cache_empty: If True, remember searches with no matching journeys
             cache_stations: If True, reuse successful station lookups
+            fetch_results: Number of itineraries to request, defaulting to max_results
 
         Returns:
             List of Journey objects
@@ -115,7 +117,7 @@ class RailwayService:
         api_journeys = self._plan_journeys(
             start=endpoints.origin.geocode_id,
             destination=endpoints.destination.geocode_id,
-            results=max_results,
+            results=fetch_results if fetch_results is not None else max_results,
             **time,
         )
         return self.cache.store(search, self.mapper.create_journeys(api_journeys), cache_empty)
