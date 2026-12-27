@@ -2,19 +2,38 @@ import type { Trip } from "../types";
 
 interface TripSelectorProps {
   trips: Trip[];
+  loading: boolean;
+  error: string | null;
   selectedTripId: number | null;
   onSelect: (tripId: number) => void;
 }
 
 export default function TripSelector({
   trips,
+  loading,
+  error,
   selectedTripId,
   onSelect,
 }: TripSelectorProps) {
+  if (loading) {
+    return <p className="p-4 text-slate-600">Fahrten werden geladen…</p>;
+  }
+
+  if (error) {
+    return (
+      <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-800">
+        Fehler beim Laden der Fahrten: {error}
+      </div>
+    );
+  }
+
   if (trips.length === 0) {
     return (
       <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-amber-800">
-        Keine Fahrten gefunden. Lege zuerst Testdaten im Backend an.
+        <p>Du hast noch keine Fahrten.</p>
+        <a className="mt-2 inline-block font-medium underline" href="#journey-search">
+          Suche nach einer Verbindung
+        </a>
       </div>
     );
   }

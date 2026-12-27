@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { getEncounters, getUserTrips } from "./api/client";
 import EncounterPanel from "./components/EncounterPanel";
+import JourneyResults from "./components/JourneyResults";
+import JourneySearch from "./components/JourneySearch";
 import TripSelector from "./components/TripSelector";
 import type { Encounter, Trip } from "./types";
+import { useJourneySearch } from "./useJourneySearch";
 
 function App() {
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -12,6 +15,15 @@ function App() {
   const [encounters, setEncounters] = useState<Encounter[] | null>(null);
   const [encountersLoading, setEncountersLoading] = useState(false);
   const [encountersError, setEncountersError] = useState<string | null>(null);
+  // Phones show either the Trip list or the details; wider screens show both.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [searchUnfolded, setSearchUnfolded] = useState(false);
+  const search = useJourneySearch(showDetails);
+
+  function showDetails(open: boolean) {
+    setDetailsOpen(open);
+    setSearchUnfolded(false);
+  }
 
   useEffect(() => {
     getUserTrips()
@@ -25,8 +37,10 @@ function App() {
       });
   }, []);
 
-  const loadEncounters = useCallback(async (tripId: number) => {
+  async function selectTrip(tripId: number) {
+    search.cancel();
     setSelectedTripId(tripId);
+    showDetails(true);
     setEncountersLoading(true);
     setEncountersError(null);
     setEncounters(null);
@@ -41,25 +55,9 @@ function App() {
     } finally {
       setEncountersLoading(false);
     }
-  }, []);
-
-  if (tripsLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center text-slate-600">
-        Fahrten werden geladen…
-      </div>
-    );
   }
 
-  if (tripsError) {
-    return (
-      <div className="flex min-h-screen items-center justify-center px-4">
-        <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-red-800">
-          Fehler beim Laden der Fahrten: {tripsError}
-        </div>
-      </div>
-    );
-  }
+  const showsTrip = search.state.status !== "loading" && search.state.status !== "found";
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -73,22 +71,49 @@ function App() {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-8">
-        <div className="grid gap-8 md:grid-cols-3">
-          <div className="md:col-span-1">
+        <JourneySearch
+          form={search.form}
+          minDate={search.minDate}
+          onFormChange={search.setForm}
+          state={search.state}
+          onSubmit={search.submit}
+          foldable={detailsOpen}
+          unfolded={searchUnfolded}
+          onUnfoldedChange={setSearchUnfolded}
+        />
+        <div className="mt-8 grid gap-8 md:grid-cols-3">
+          <div className={`md:col-span-1 md:block ${detailsOpen ? "hidden" : ""}`}>
             <TripSelector
               trips={trips}
-              selectedTripId={selectedTripId}
-              onSelect={loadEncounters}
+              loading={tripsLoading}
+              error={tripsError}
+              selectedTripId={showsTrip ? selectedTripId : null}
+              onSelect={selectTrip}
             />
           </div>
 
-          <div className="md:col-span-2">
-            <EncounterPanel
-              encounters={encounters}
-              loading={encountersLoading}
-              error={encountersError}
-              trip={trips.find((trip) => trip.id === selectedTripId) ?? null}
-            />
+          <div className={`min-w-0 md:col-span-2 md:block ${detailsOpen ? "" : "hidden"}`}>
+            <button
+              type="button"
+              onClick={() => showDetails(false)}
+              className="mb-4 font-medium text-indigo-700 md:hidden"
+            >
+              ← Deine Fahrten
+            </button>
+            {search.state.status === "found" && (
+              <JourneyResults
+                journeys={search.state.journeys}
+                onSearchFromNow={search.searchFromNow}
+              />
+            )}
+            {showsTrip && (
+              <EncounterPanel
+                encounters={encounters}
+                loading={encountersLoading}
+                error={encountersError}
+                trip={trips.find((trip) => trip.id === selectedTripId) ?? null}
+              />
+            )}
           </div>
         </div>
       </main>
