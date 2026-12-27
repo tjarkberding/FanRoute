@@ -116,7 +116,7 @@ try {
     const dateInput = page.getByLabel("Datum");
     const timeInput = page.getByLabel("Uhrzeit");
     const modeInput = page.getByLabel("Zeitangabe");
-    const submit = page.getByRole("button", { name: "Verbindungen suchen" });
+    const submit = page.getByRole("button", { name: "Suchen", exact: true });
     const results = page.getByRole("heading", { name: "Gefundene Verbindungen" });
     const running = page.getByRole("status").getByText("Verbindungen werden gesucht…");
     const alert = page.getByRole("alert");
@@ -251,6 +251,15 @@ try {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.reload();
     await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).click();
+    // On a wide screen the search button ends the row of entry fields.
+    const fields = [originInput, destinationInput, dateInput, timeInput, modeInput];
+    const boxes = await Promise.all([...fields, submit].map((element) => element.boundingBox()));
+    const button = boxes.pop();
+    for (const box of boxes) {
+      assert.ok(Math.abs(box.y + box.height - (button.y + button.height)) <= 2, "Same level");
+      assert.ok(box.x + box.width <= button.x, "Button on the right");
+    }
+
     const heading = page.getByRole("heading", { level: 2, name: "Frankfurt → Stuttgart" });
     await heading.waitFor();
     await page.getByText("1 mögliche Begegnung:").waitFor();
