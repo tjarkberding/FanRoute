@@ -36,24 +36,44 @@ class EncounterEndpointTests(TestCase):
             travel_date=self.departure.date(),
         )
 
-    def make_journey(self, number):
+    def make_journey(self, number, departure=None):
+        departure = departure or self.departure
         journey = Journey.objects.create(
             origin=self.origin,
             destination=self.destination,
-            departure_time=self.departure,
-            arrival_time=self.departure + timedelta(hours=2),
+            departure_time=departure,
+            arrival_time=departure + timedelta(hours=2),
         )
         leg = Leg.objects.create(
             journey=journey,
             origin=self.origin,
             destination=self.destination,
-            departure_time=journey.departure_time,
-            arrival_time=journey.arrival_time,
+            departure_time=departure,
+            arrival_time=departure + timedelta(hours=2),
             train_type="ICE",
             train_number=number,
             sequence=1,
         )
         return journey, leg
+
+    def make_away_trip(self, external_id, travel_date, leg_departure):
+        kickoff = datetime.combine(travel_date, datetime.min.time(), tzinfo=timezone.utc)
+        match = Match.objects.create(
+            external_id=external_id,
+            home_team=self.away_trip.match.home_team,
+            away_team=self.away_trip.match.away_team,
+            kickoff=kickoff,
+        )
+        trip = Trip.objects.create(
+            trip_type=Trip.TripType.AWAY,
+            match=match,
+            origin="Berlin",
+            destination="Hamburg",
+            travel_date=travel_date,
+        )
+        journey, _ = self.make_journey("123", leg_departure)
+        trip.journeys.add(journey)
+        return trip
 
     @patch("api.views.trips.find_encounters_for_trip")
     def test_serializes_grouped_encounter_and_all_fan_options(self, finder):
@@ -154,6 +174,52 @@ class EncounterEndpointTests(TestCase):
             [(option["id"], option["includes_stretch"]) for option in encounter["fan_options"]],
             [(included_journey.id, True), (excluded_journey.id, False)],
         )
+
+    def test_encounters_include_trips_within_one_day_and_ignore_farther_dates(self):
+        departure = datetime(2025, 3, 15, 23, 0, tzinfo=timezone.utc)
+        user_journey, _ = self.make_journey("123", departure)
+        same_day_journey, _ = self.make_journey("123", departure)
+        self.user_trip.journeys.add(user_journey)
+        self.away_trip.journeys.add(same_day_journey)
+
+        previous_day = self.make_away_trip(
+            12346, self.user_trip.travel_date - timedelta(days=1), departure
+        )
+        next_day = self.make_away_trip(
+            12347, self.user_trip.travel_date + timedelta(days=1), departure
+        )
+        self.make_away_trip(
+            12348, self.user_trip.travel_date - timedelta(days=2), departure
+        )
+        self.make_away_trip(
+            12349, self.user_trip.travel_date + timedelta(days=2), departure
+        )
+
+        response = self.client.get(f"/api/trips/{self.user_trip.id}/encounters/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [
+                encounter["other_trip"]["id"]
+                for encounter in response.data["encounters"]
+            ],
+            [self.away_trip.id, previous_day.id, next_day.id],
+        )
+
+    def test_encounters_require_exact_leg_times_on_neighboring_dates(self):
+        departure = datetime(2025, 3, 15, 23, 0, tzinfo=timezone.utc)
+        user_journey, _ = self.make_journey("123", departure)
+        self.user_trip.journeys.add(user_journey)
+        self.make_away_trip(
+            12346,
+            self.user_trip.travel_date + timedelta(days=1),
+            departure + timedelta(minutes=1),
+        )
+
+        response = self.client.get(f"/api/trips/{self.user_trip.id}/encounters/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["encounters"], [])
 
     @patch("api.views.trips.find_encounters_for_trip")
     def test_away_or_missing_trip_is_not_exposed(self, finder):
