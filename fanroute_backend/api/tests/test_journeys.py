@@ -14,6 +14,21 @@ class JourneySearchViewTestCase(TestCase):
         self.client = APIClient()
         self.url = "/api/journeys/search/"
 
+    def test_departure_search_excludes_journeys_before_requested_time(self):
+        api = FakeTransitous([
+            itinerary("2026-03-28T13:59:00+01:00", "2026-03-28T15:00:00+01:00"),
+            itinerary("2026-03-28T14:00:00+01:00", "2026-03-28T15:01:00+01:00"),
+        ])
+        query = {"origin": "Frankfurt", "destination": "Munich",
+                 "datetime": "2026-03-28T14:00:00", "mode": "departure"}
+
+        with patch("transport.services.railway.requests.get", side_effect=api):
+            result = self.client.get(self.url, query)
+
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(len(result.data["journeys"]), 1)
+        self.assertEqual(result.data["journeys"][0]["departure_time"], "2026-03-28T13:00:00Z")
+
     def test_search_maps_and_returns_journey_with_naive_datetime(self):
         api = FakeTransitous([itinerary(
             "2026-03-28T09:00:00+01:00", "2026-03-28T13:30:00+01:00"

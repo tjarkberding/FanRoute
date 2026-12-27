@@ -56,8 +56,8 @@ class JourneySearchView(APIView):
         journeys = service.get_or_fetch_journeys(
             origin=origin,
             destination=destination,
-            earliest_time=target_time - window,
-            latest_time=target_time,
+            earliest_time=target_time - window if mode == "arrival" else target_time,
+            latest_time=target_time if mode == "arrival" else target_time + window,
             mode=mode,
             force_refresh=refresh,
         )
