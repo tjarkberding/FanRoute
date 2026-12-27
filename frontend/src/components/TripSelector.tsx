@@ -14,7 +14,10 @@ export default function TripSelector({
   if (trips.length === 0) {
     return (
       <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-amber-800">
-        Keine Fahrten gefunden. Lege zuerst Testdaten im Backend an.
+        <p>Du hast noch keine Fahrten.</p>
+        <a className="mt-2 inline-block font-medium underline" href="#journey-search">
+          Suche nach einer Journey
+        </a>
       </div>
     );
   }

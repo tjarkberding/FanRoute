@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { getEncounters, getUserTrips } from "./api/client";
 import EncounterPanel from "./components/EncounterPanel";
+import JourneyResults from "./components/JourneyResults";
+import JourneySearch from "./components/JourneySearch";
 import TripSelector from "./components/TripSelector";
-import type { Encounter, Trip } from "./types";
+import type { Encounter, Journey, Trip } from "./types";
 
 function App() {
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -12,6 +14,9 @@ function App() {
   const [encounters, setEncounters] = useState<Encounter[] | null>(null);
   const [encountersLoading, setEncountersLoading] = useState(false);
   const [encountersError, setEncountersError] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<Journey[] | null>(null);
+  const [mobileView, setMobileView] = useState<"trips" | "details">("trips");
 
   useEffect(() => {
     getUserTrips()
@@ -27,6 +32,8 @@ function App() {
 
   const loadEncounters = useCallback(async (tripId: number) => {
     setSelectedTripId(tripId);
+    setSearchResults(null);
+    setMobileView("details");
     setEncountersLoading(true);
     setEncountersError(null);
     setEncounters(null);
@@ -73,8 +80,24 @@ function App() {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-8">
-        <div className="grid gap-8 md:grid-cols-3">
-          <div className="md:col-span-1">
+        <JourneySearch
+          loading={searching}
+          onSearchStart={() => {
+            setSearching(true);
+            setSearchResults(null);
+            setMobileView("details");
+          }}
+          onSearchComplete={(journeys) => {
+            setSearching(false);
+            setSearchResults(journeys);
+          }}
+        />
+        <div className="mt-8 grid gap-8 md:grid-cols-3">
+          <div
+            className={`md:col-span-1 ${
+              mobileView === "trips" ? "block" : "hidden md:block"
+            }`}
+          >
             <TripSelector
               trips={trips}
               selectedTripId={selectedTripId}
@@ -82,13 +105,35 @@ function App() {
             />
           </div>
 
-          <div className="md:col-span-2">
-            <EncounterPanel
-              encounters={encounters}
-              loading={encountersLoading}
-              error={encountersError}
-              trip={trips.find((trip) => trip.id === selectedTripId) ?? null}
-            />
+          <div
+            className={`md:col-span-2 ${
+              mobileView === "details" ? "block" : "hidden md:block"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setMobileView("trips")}
+              className="mb-4 font-medium text-indigo-700 md:hidden"
+            >
+              ← Deine Fahrten
+            </button>
+            {searching ? (
+              <div
+                role="status"
+                className="rounded-lg border border-slate-200 bg-white p-8 text-center text-slate-600"
+              >
+                Journeys werden gesucht…
+              </div>
+            ) : searchResults !== null ? (
+              <JourneyResults journeys={searchResults} />
+            ) : (
+              <EncounterPanel
+                encounters={encounters}
+                loading={encountersLoading}
+                error={encountersError}
+                trip={trips.find((trip) => trip.id === selectedTripId) ?? null}
+              />
+            )}
           </div>
         </div>
       </main>

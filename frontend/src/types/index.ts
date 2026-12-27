@@ -24,6 +24,10 @@ export interface Journey {
   legs: Leg[];
 }
 
+export interface JourneySearchResponse {
+  journeys: Journey[];
+}
+
 export interface Trip {
   id: number;
   trip_type: "AWAY" | "USER";
