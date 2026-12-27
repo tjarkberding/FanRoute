@@ -10,7 +10,7 @@ const MODE_LABELS: Record<SearchMode, string> = {
 const LABEL_CLASS = "flex flex-col gap-1 text-sm font-medium text-slate-700";
 
 function inputClass(invalid = false): string {
-  return `rounded-md border px-3 py-2 font-normal ${
+  return `h-10 min-w-0 rounded-md border px-3 py-2 font-normal ${
     invalid ? "border-red-500 bg-red-50" : "border-slate-300"
   }`;
 }
@@ -30,7 +30,7 @@ interface PlaceInputProps {
 
 function PlaceInput({ label, value, invalid, onChange }: PlaceInputProps) {
   return (
-    <label className={`${LABEL_CLASS} md:col-span-2`}>
+    <label className={`${LABEL_CLASS} md:col-span-2 lg:col-span-1`}>
       {label}
       <input
         required
@@ -88,7 +88,7 @@ export default function JourneySearch({
         </button>
       )}
       <form
-        className={`gap-3 md:mt-0 md:grid md:grid-cols-6 ${
+        className={`gap-3 md:mt-0 md:grid md:grid-cols-6 lg:grid-cols-[1fr_1fr_auto_auto_auto_auto] ${
           foldable && !unfolded ? "hidden" : "grid"
         } ${foldable ? "mt-3" : ""}`}
         onSubmit={(event) => {
@@ -130,7 +130,7 @@ export default function JourneySearch({
             className={inputClass()}
           />
         </label>
-        <label className={`${LABEL_CLASS} md:col-span-2`}>
+        <label className={`${LABEL_CLASS} md:col-span-2 lg:col-span-1`}>
           Zeitangabe
           <select
             value={form.mode}
@@ -141,13 +141,13 @@ export default function JourneySearch({
             <option value="departure">{MODE_LABELS.departure}</option>
           </select>
         </label>
-        <div className="flex items-end md:col-span-4">
+        <div className="flex items-end md:col-span-4 lg:col-span-1">
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-70"
+            className="h-10 w-full rounded-md bg-indigo-600 px-4 font-medium text-white hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-70"
           >
-            {loading ? "Suche läuft…" : "Verbindungen suchen"}
+            {loading ? "Sucht…" : "Suchen"}
           </button>
         </div>
       </form>

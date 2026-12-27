@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getEncounters, getUserTrips } from "./api/client";
-import EncounterPanel from "./components/EncounterPanel";
 import JourneyResults from "./components/JourneyResults";
 import JourneySearch from "./components/JourneySearch";
+import TripDetails from "./components/TripDetails";
 import TripSelector from "./components/TripSelector";
 import type { Encounter, Trip } from "./types";
 import { useJourneySearch } from "./useJourneySearch";
+import { SAVE_FAILED_MESSAGE, useSaveTrip } from "./useSaveTrip";
 
 function App() {
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -19,6 +20,12 @@ function App() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [searchUnfolded, setSearchUnfolded] = useState(false);
   const search = useJourneySearch(showDetails);
+  const saving = useSaveTrip((trip, navigatedAway) => {
+    setTrips((current) => [trip, ...current.filter(({ id }) => id !== trip.id)]);
+    if (!navigatedAway) void selectTrip(trip.id);
+  });
+  // Only the response for the Trip selected last may be shown.
+  const encounterRequest = useRef(0);
 
   function showDetails(open: boolean) {
     setDetailsOpen(open);
@@ -28,7 +35,11 @@ function App() {
   useEffect(() => {
     getUserTrips()
       .then((data) => {
-        setTrips(data);
+        // A Trip saved while the list was loading is not necessarily in it.
+        setTrips((saved) => [
+          ...saved.filter((trip) => data.every(({ id }) => id !== trip.id)),
+          ...data,
+        ]);
         setTripsLoading(false);
       })
       .catch((error) => {
@@ -38,6 +49,8 @@ function App() {
   }, []);
 
   async function selectTrip(tripId: number) {
+    saving.navigateAway();
+    const request = ++encounterRequest.current;
     search.cancel();
     setSelectedTripId(tripId);
     showDetails(true);
@@ -47,13 +60,14 @@ function App() {
 
     try {
       const data = await getEncounters(tripId);
-      setEncounters(data);
+      if (request === encounterRequest.current) setEncounters(data);
     } catch (error) {
+      if (request !== encounterRequest.current) return;
       setEncountersError(
         error instanceof Error ? error.message : String(error)
       );
     } finally {
-      setEncountersLoading(false);
+      if (request === encounterRequest.current) setEncountersLoading(false);
     }
   }
 
@@ -76,11 +90,19 @@ function App() {
           minDate={search.minDate}
           onFormChange={search.setForm}
           state={search.state}
-          onSubmit={search.submit}
+          onSubmit={() => {
+            saving.navigateAway();
+            search.submit();
+          }}
           foldable={detailsOpen}
           unfolded={searchUnfolded}
           onUnfoldedChange={setSearchUnfolded}
         />
+        {saving.state.status === "failed" && saving.state.navigatedAway && (
+          <p role="alert" className="mt-3 rounded-md bg-red-50 p-3 text-sm text-red-800">
+            {SAVE_FAILED_MESSAGE}
+          </p>
+        )}
         <div className="mt-8 grid gap-8 md:grid-cols-3">
           <div className={`md:col-span-1 md:block ${detailsOpen ? "hidden" : ""}`}>
             <TripSelector
@@ -95,7 +117,10 @@ function App() {
           <div className={`min-w-0 md:col-span-2 md:block ${detailsOpen ? "" : "hidden"}`}>
             <button
               type="button"
-              onClick={() => showDetails(false)}
+              onClick={() => {
+                saving.navigateAway();
+                showDetails(false);
+              }}
               className="mb-4 font-medium text-indigo-700 md:hidden"
             >
               ← Deine Fahrten
@@ -103,11 +128,18 @@ function App() {
             {search.state.status === "found" && (
               <JourneyResults
                 journeys={search.state.journeys}
-                onSearchFromNow={search.searchFromNow}
+                onSearchFromNow={() => {
+                  saving.navigateAway();
+                  search.searchFromNow();
+                }}
+                saveState={saving.state}
+                onSave={saving.save}
+                onChoose={saving.clearFailure}
               />
             )}
             {showsTrip && (
-              <EncounterPanel
+              <TripDetails
+                key={selectedTripId}
                 encounters={encounters}
                 loading={encountersLoading}
                 error={encountersError}

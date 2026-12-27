@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { formatDay, formatTime } from "../germanTime";
 import type { Journey } from "../types";
+import { SAVE_FAILED_MESSAGE, type SaveState } from "../useSaveTrip";
 import LegDisplay from "./LegDisplay";
 
 function formatDuration(journey: Journey): string {
@@ -37,13 +38,20 @@ function TimeCell({ value }: { value: string }) {
 interface JourneyResultsProps {
   journeys: Journey[];
   onSearchFromNow: () => void;
+  saveState: SaveState;
+  onSave: (journeyId: number) => void;
+  onChoose: () => void;
 }
 
 export default function JourneyResults({
   journeys,
   onSearchFromNow,
+  saveState,
+  onSave,
+  onChoose,
 }: JourneyResultsProps) {
-  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [chosenId, setChosenId] = useState<number | null>(null);
+  const saving = saveState.status === "saving";
   const [now] = useState(() => Date.now());
 
   const hasDeparted = (journey: Journey) =>
@@ -82,7 +90,7 @@ export default function JourneyResults({
           </tr>
         </thead>
         {journeys.map((journey) => {
-          const expanded = expandedId === journey.id;
+          const chosen = chosenId === journey.id;
           const departed = hasDeparted(journey);
           return (
             <tbody
@@ -95,8 +103,12 @@ export default function JourneyResults({
                 <th scope="rowgroup" colSpan={5} className="px-2 pt-3 pb-1 font-medium md:px-4">
                   <button
                     type="button"
-                    aria-expanded={expanded}
-                    onClick={() => setExpandedId(expanded ? null : journey.id)}
+                    aria-expanded={chosen}
+                    disabled={saving}
+                    onClick={() => {
+                      setChosenId(chosen ? null : journey.id);
+                      onChoose();
+                    }}
                     className={`text-left hover:text-indigo-700 ${
                       departed ? "" : "text-slate-900"
                     }`}
@@ -115,12 +127,27 @@ export default function JourneyResults({
                 <td className="px-2 pb-3 md:px-4">{Math.max(0, journey.legs.length - 1)}</td>
                 <td className="px-2 pb-3 md:px-4">{trainLabel(journey)}</td>
               </tr>
-              {expanded && (
+              {chosen && (
                 <tr>
                   <td colSpan={5} className="space-y-2 px-2 pb-3 md:px-4">
                     {journey.legs.map((leg) => (
                       <LegDisplay key={leg.id} leg={leg} />
                     ))}
+                    {saveState.status === "failed" &&
+                      !saveState.navigatedAway &&
+                      saveState.journeyId === journey.id && (
+                      <p role="alert" className="rounded-md bg-red-50 p-3 text-red-800">
+                        {SAVE_FAILED_MESSAGE}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => onSave(journey.id)}
+                      className="w-full rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-70 md:w-auto"
+                    >
+                      {saving ? "Wird gespeichert…" : "Als Fahrt speichern"}
+                    </button>
                   </td>
                 </tr>
               )}

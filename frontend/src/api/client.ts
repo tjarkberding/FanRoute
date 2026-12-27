@@ -17,8 +17,8 @@ export class ApiError extends Error {
   }
 }
 
-async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`${API_BASE}${url}`, { signal });
+async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE}${url}`, init);
   if (!response.ok) {
     let data: unknown = null;
     try {
@@ -41,11 +41,19 @@ export async function searchJourneys(
     datetime: `${date}T${time}:00`,
     mode,
   });
-  return fetchJson<JourneySearchResponse>(`/journeys/search/?${params}`, signal);
+  return fetchJson<JourneySearchResponse>(`/journeys/search/?${params}`, { signal });
 }
 
 export async function getUserTrips(): Promise<Trip[]> {
   return fetchJson<Trip[]>("/trips/");
+}
+
+export async function createTrip(journeyId: number): Promise<Trip> {
+  return fetchJson<Trip>("/trips/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ journey_id: journeyId }),
+  });
 }
 
 export interface EncountersResponse {

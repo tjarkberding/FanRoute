@@ -19,12 +19,15 @@ export default function TripSelector({
     return <p className="p-4 text-slate-600">Fahrten werden geladen…</p>;
   }
 
-  if (error) {
-    return (
-      <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-800">
-        Fehler beim Laden der Fahrten: {error}
-      </div>
-    );
+  const errorMessage = error && (
+    <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-800">
+      Fehler beim Laden der Fahrten: {error}
+    </div>
+  );
+
+  // Trips saved after a failed load are still listed below the message.
+  if (errorMessage && trips.length === 0) {
+    return errorMessage;
   }
 
   if (trips.length === 0) {
@@ -40,6 +43,7 @@ export default function TripSelector({
 
   return (
     <div className="space-y-3">
+      {errorMessage}
       <h2 className="text-lg font-semibold text-slate-800">Deine Fahrt</h2>
       <div className="grid gap-3">
         {trips.map((trip) => {
@@ -47,6 +51,8 @@ export default function TripSelector({
           return (
             <button
               key={trip.id}
+              type="button"
+              aria-pressed={isSelected}
               onClick={() => onSelect(trip.id)}
               className={`text-left rounded-lg border p-4 transition shadow-sm hover:shadow-md ${
                 isSelected
@@ -58,7 +64,7 @@ export default function TripSelector({
                 <span className="font-medium text-slate-900">
                   {trip.origin} → {trip.destination}
                 </span>
-                <span className="text-sm text-slate-500">{trip.travel_date}</span>
+                <span className="shrink-0 pl-2 text-sm text-slate-500">{trip.travel_date}</span>
               </div>
               <div className="mt-1 text-sm text-slate-600">
                 {trip.journeys.length} Reiseoption
