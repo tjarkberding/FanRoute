@@ -6,7 +6,7 @@ from rest_framework.test import APIClient
 from rest_framework import status
 
 from transport.models import Trip, Station, Journey, Leg
-from transport.tests.fake_transitous import FakeTransitous, itinerary
+from transport.tests.fake_transitous import FakeTransitous, itinerary, place
 from football.models import Team, Match
 
 
@@ -18,17 +18,18 @@ class TripViewSetTestCase(TestCase):
     def search_journey(
         self,
         start="2026-03-28T23:30:00Z",
-        search_time="2026-03-29T01:00:00",
         end="2026-03-29T02:00:00Z",
+        origin=None,
+        destination=None,
     ):
-        api = FakeTransitous([itinerary(start, end)])
+        api = FakeTransitous([itinerary(start, end, origin, destination)])
         with patch("transport.services.railway.requests.get", side_effect=api):
             response = self.client.get(
                 "/api/journeys/search/",
                 {
                     "origin": "Frankfurt am Main",
                     "destination": "München",
-                    "datetime": search_time,
+                    "datetime": start,
                     "mode": "departure",
                 },
             )
@@ -97,59 +98,61 @@ class TripViewSetTestCase(TestCase):
                 response = self.client.post(self.list_url, data, format="json")
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
-    def test_create_trip_rejects_other_input_fields(self):
+    def test_update_trip_rejects_extra_fields(self):
         journey = self.search_journey()
-
-        response = self.client.post(
-            self.list_url,
-            {"journey_id": journey["id"], "origin": "Spoofed origin"},
-            format="json",
-        )
-
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertFalse(Trip.objects.exists())
-
-    def test_update_trip_cannot_override_journey_or_derived_fields(self):
-        journey = self.search_journey()
-        second_journey = self.search_journey(
-            "2026-03-29T23:30:00Z",
-            "2026-03-30T03:00:00",
-            "2026-03-30T02:00:00Z",
-        )
         trip_response = self.client.post(
             self.list_url, {"journey_id": journey["id"]}, format="json"
         )
         trip_id = trip_response.data["id"]
 
-        response = self.client.patch(
-            f"{self.list_url}{trip_id}/",
-            {
-                "origin": "Spoofed origin",
-                "destination": "Spoofed destination",
-                "travel_date": "2030-01-01",
-                "journey_ids": [second_journey["id"]],
-            },
-            format="json",
-        )
+        for method in ("put", "patch"):
+            with self.subTest(method=method):
+                response = getattr(self.client, method)(
+                    f"{self.list_url}{trip_id}/",
+                    {
+                        "journey_id": journey["id"],
+                        "origin": "Spoofed origin",
+                        "destination": "Spoofed destination",
+                        "travel_date": "2030-01-01",
+                        "journey_ids": [journey["id"]],
+                    },
+                    format="json",
+                )
 
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        trip = Trip.objects.get(id=trip_id)
-        self.assertEqual(trip.origin, "Frankfurt (Main) Hauptbahnhof")
-        self.assertEqual(trip.destination, "München Hbf")
-        self.assertEqual(trip.travel_date.isoformat(), "2026-03-29")
-        self.assertEqual(list(trip.journeys.values_list("id", flat=True)), [journey["id"]])
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                trip = self.client.get(f"{self.list_url}{trip_id}/").data
+                self.assertEqual(trip["origin"], "Frankfurt (Main) Hauptbahnhof")
+                self.assertEqual(trip["destination"], "München Hbf")
+                self.assertEqual(trip["travel_date"], "2026-03-29")
+                self.assertEqual([option["id"] for option in trip["journeys"]], [journey["id"]])
 
-        response = self.client.patch(
-            f"{self.list_url}{trip_id}/",
-            {"journey_id": second_journey["id"]},
-            format="json",
+    def test_update_trip_derives_fields_from_new_journey(self):
+        journey = self.search_journey()
+        second_journey = self.search_journey(
+            start="2026-03-29T23:30:00Z",
+            end="2026-03-30T02:00:00Z",
+            origin=place("de:11000:900003201", "Berlin Hbf"),
+            destination=place("de:02000:8096001", "Hamburg Hbf"),
         )
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(
-            [option["id"] for option in response.data["journeys"]],
-            [second_journey["id"]],
-        )
-        self.assertEqual(response.data["travel_date"], "2026-03-30")
+        for method in ("put", "patch"):
+            with self.subTest(method=method):
+                created = self.client.post(
+                    self.list_url, {"journey_id": journey["id"]}, format="json"
+                )
+                url = f"{self.list_url}{created.data['id']}/"
+                response = getattr(self.client, method)(
+                    url, {"journey_id": second_journey["id"]}, format="json"
+                )
+
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertEqual(response.data["origin"], "Berlin Hbf")
+                self.assertEqual(response.data["destination"], "Hamburg Hbf")
+                self.assertEqual(response.data["travel_date"], "2026-03-30")
+                self.assertEqual(
+                    [option["id"] for option in response.data["journeys"]],
+                    [second_journey["id"]],
+                )
+                self.assertEqual(self.client.get(url).data, response.data)
 
     def test_existing_trip_with_multiple_journeys_still_loads(self):
         origin = Station.objects.create(name="Berlin Hbf", stop_id="8000001")
@@ -180,15 +183,23 @@ class TripViewSetTestCase(TestCase):
         )
 
     def test_create_trip_rejects_the_old_input_fields(self):
-        data = {
+        journey = self.search_journey()
+        old_fields = {
             "origin": "Berlin",
             "destination": "Hamburg",
             "travel_date": "2025-04-01",
+            "journey_ids": [journey["id"]],
         }
-
-        response = self.client.post(self.list_url, data, format="json")
-
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        for field, value in old_fields.items():
+            with self.subTest(field=field):
+                response = self.client.post(
+                    self.list_url,
+                    {"journey_id": journey["id"], field: value},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn(field, response.data)
+        self.assertEqual(self.client.get(self.list_url).data, [])
 
     def test_retrieve_trip(self):
         """GET /api/trips/{id}/ returns trip details"""
