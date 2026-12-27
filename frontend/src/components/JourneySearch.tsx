@@ -1,264 +1,169 @@
-import {
-  useCallback,
-  useEffect,
-  useState,
-  type FormEvent,
-  type MutableRefObject,
-} from "react";
-import { ApiError, searchJourneys } from "../api/client";
-import type { Journey } from "../types";
+import { formatDay } from "../germanTime";
+import type { JourneyQuery, SearchMode } from "../types";
+import type { SearchState } from "../useJourneySearch";
+
+const MODE_LABELS: Record<SearchMode, string> = {
+  arrival: "Ankunft bis",
+  departure: "Abfahrt ab",
+};
+
+const LABEL_CLASS = "flex flex-col gap-1 text-sm font-medium text-slate-700";
+
+function inputClass(invalid = false): string {
+  return `rounded-md border px-3 py-2 font-normal ${
+    invalid ? "border-red-500 bg-red-50" : "border-slate-300"
+  }`;
+}
+
+function summarize({ origin, destination, date, time, mode }: JourneyQuery): string {
+  if (!origin || !destination || !date || !time) return "Verbindung suchen";
+  const day = formatDay(`${date}T12:00:00Z`);
+  return `Suche ändern: ${origin} → ${destination}, ${day}, ${MODE_LABELS[mode]} ${time} Uhr`;
+}
+
+interface PlaceInputProps {
+  label: string;
+  value: string;
+  invalid: boolean;
+  onChange: (value: string) => void;
+}
+
+function PlaceInput({ label, value, invalid, onChange }: PlaceInputProps) {
+  return (
+    <label className={`${LABEL_CLASS} md:col-span-2`}>
+      {label}
+      <input
+        required
+        type="text"
+        aria-invalid={invalid}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="Ort oder Bahnhof"
+        className={inputClass(invalid)}
+      />
+    </label>
+  );
+}
 
 interface JourneySearchProps {
-  loading: boolean;
-  onSearchStart: () => void;
-  onSearchComplete: (journeys: Journey[] | null) => void;
-  searchNowRef: MutableRefObject<(() => void) | null>;
-}
-
-function getBerlinDateTime(date: Date) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Berlin",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const value = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-
-  return {
-    date: `${value("year")}-${value("month")}-${value("day")}`,
-    time: `${value("hour")}:${value("minute")}`,
-  };
-}
-
-function getNextFullHour() {
-  const now = new Date();
-  const minute = Number(
-    new Intl.DateTimeFormat("de-DE", {
-      timeZone: "Europe/Berlin",
-      minute: "2-digit",
-    })
-      .formatToParts(now)
-      .find((part) => part.type === "minute")?.value,
-  );
-  return getBerlinDateTime(new Date(now.getTime() + (60 - minute) * 60_000));
-}
-
-function getSearchError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 502) {
-      return "Fahrplandienst nicht erreichbar. Bitte versuche es später erneut.";
-    }
-
-    if (error.status === 400 && error.data && typeof error.data === "object") {
-      const data = error.data as {
-        code?: unknown;
-        fields?: Record<string, unknown>;
-      };
-      if (data.code === "unknown_places" && data.fields) {
-        const places = Object.entries(data.fields)
-          .map(([field, place]) => {
-            const label = field === "origin" ? "Start" : "Ziel";
-            return `${label}: ${String(place)}`;
-          })
-          .join(", ");
-        return `Ort nicht erkannt (${places}). Bitte überprüfe deine Eingabe.`;
-      }
-    }
-  } else if (error instanceof TypeError) {
-    return "Fahrplandienst nicht erreichbar. Bitte versuche es später erneut.";
-  }
-
-  return "Die Suche ist fehlgeschlagen. Bitte versuche es erneut.";
+  form: JourneyQuery;
+  minDate: string;
+  onFormChange: (form: JourneyQuery) => void;
+  state: SearchState;
+  onSubmit: () => void;
+  /** Whether phones can fold the form to one line. */
+  foldable: boolean;
+  unfolded: boolean;
+  onUnfoldedChange: (unfolded: boolean) => void;
 }
 
 export default function JourneySearch({
-  loading,
-  onSearchStart,
-  onSearchComplete,
-  searchNowRef,
+  form,
+  minDate,
+  onFormChange,
+  state,
+  onSubmit,
+  foldable,
+  unfolded,
+  onUnfoldedChange,
 }: JourneySearchProps) {
-  const [dateTime] = useState(getNextFullHour);
-  const [origin, setOrigin] = useState("");
-  const [destination, setDestination] = useState("");
-  const [date, setDate] = useState(dateTime.date);
-  const [time, setTime] = useState(dateTime.time);
-  const [today] = useState(() => getBerlinDateTime(new Date()).date);
-  const [mode, setMode] = useState<"arrival" | "departure">("arrival");
-  const [error, setError] = useState<string | null>(null);
-  const [invalidFields, setInvalidFields] = useState<string[]>([]);
-  const [expanded, setExpanded] = useState(true);
-
-  const performSearch = useCallback(
-    async (
-      searchOrigin: string,
-      searchDestination: string,
-      searchDate: string,
-      searchTime: string,
-      searchMode: "arrival" | "departure",
-    ) => {
-      setError(null);
-      setInvalidFields([]);
-      onSearchStart();
-
-      try {
-        const result = await searchJourneys(
-          searchOrigin,
-          searchDestination,
-          `${searchDate}T${searchTime}:00`,
-          searchMode,
-        );
-        if (result.journeys.length > 0) setExpanded(false);
-        onSearchComplete(result.journeys);
-      } catch (searchError) {
-        setError(getSearchError(searchError));
-        if (
-          searchError instanceof ApiError &&
-          searchError.data &&
-          typeof searchError.data === "object" &&
-          "fields" in searchError.data &&
-          searchError.data.fields &&
-          typeof searchError.data.fields === "object"
-        ) {
-          setInvalidFields(Object.keys(searchError.data.fields));
-        }
-        onSearchComplete(null);
-      }
-    },
-    [onSearchComplete, onSearchStart],
-  );
-
-  const searchFromNow = useCallback(() => {
-    const current = getBerlinDateTime(new Date());
-    setDate(current.date);
-    setTime(current.time);
-    setMode("departure");
-    void performSearch(
-      origin,
-      destination,
-      current.date,
-      current.time,
-      "departure",
-    );
-  }, [destination, origin, performSearch]);
-
-  useEffect(() => {
-    searchNowRef.current = searchFromNow;
-    return () => {
-      searchNowRef.current = null;
-    };
-  }, [searchFromNow, searchNowRef]);
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void performSearch(origin, destination, date, time, mode);
-  }
+  const loading = state.status === "loading";
+  const invalidFields = state.status === "error" ? state.invalidFields : [];
+  const update = (changes: Partial<JourneyQuery>) =>
+    onFormChange({ ...form, ...changes });
 
   return (
     <section
       id="journey-search"
       className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm"
     >
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-        className="mb-3 w-full text-left font-medium text-indigo-700 md:hidden"
+      {foldable && (
+        <button
+          type="button"
+          aria-expanded={unfolded}
+          onClick={() => onUnfoldedChange(!unfolded)}
+          className="w-full text-left font-medium text-indigo-700 md:hidden"
+        >
+          {unfolded ? "Suche ausblenden" : summarize(form)}
+        </button>
+      )}
+      <form
+        className={`gap-3 md:mt-0 md:grid md:grid-cols-6 ${
+          foldable && !unfolded ? "hidden" : "grid"
+        } ${foldable ? "mt-3" : ""}`}
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit();
+        }}
       >
-        {expanded
-          ? "Suche ausblenden"
-          : `Suche ändern: ${origin} → ${destination}, ${date} ${time}`}
-      </button>
-      <div className={`${expanded ? "block" : "hidden"} md:block`}>
-        <form className="grid gap-3 md:grid-cols-6" onSubmit={handleSubmit}>
-          <label className="flex flex-col gap-1 text-sm font-medium text-slate-700 md:col-span-2">
-            Start
-            <input
-              required
-              type="text"
-              aria-invalid={invalidFields.includes("origin")}
-              value={origin}
-              onChange={(event) => setOrigin(event.target.value)}
-              placeholder="Ort oder Bahnhof"
-              className={`rounded-md border px-3 py-2 font-normal ${
-                invalidFields.includes("origin")
-                  ? "border-red-500 bg-red-50"
-                  : "border-slate-300"
-              }`}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium text-slate-700 md:col-span-2">
-            Ziel
-            <input
-              required
-              type="text"
-              aria-invalid={invalidFields.includes("destination")}
-              value={destination}
-              onChange={(event) => setDestination(event.target.value)}
-              placeholder="Ort oder Bahnhof"
-              className={`rounded-md border px-3 py-2 font-normal ${
-                invalidFields.includes("destination")
-                  ? "border-red-500 bg-red-50"
-                  : "border-slate-300"
-              }`}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">
-            Datum
-            <input
-              required
-              type="date"
-              min={today}
-              value={date}
-              onChange={(event) => setDate(event.target.value)}
-              className="rounded-md border border-slate-300 px-3 py-2 font-normal"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">
-            Uhrzeit
-            <input
-              required
-              type="time"
-              value={time}
-              onChange={(event) => setTime(event.target.value)}
-              className="rounded-md border border-slate-300 px-3 py-2 font-normal"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium text-slate-700 md:col-span-2">
-            Zeitangabe
-            <select
-              value={mode}
-              onChange={(event) =>
-                setMode(event.target.value as "arrival" | "departure")
-              }
-              className="rounded-md border border-slate-300 px-3 py-2 font-normal"
-            >
-              <option value="arrival">Ankunft bis</option>
-              <option value="departure">Abfahrt ab</option>
-            </select>
-          </label>
-          <div className="flex items-end md:col-span-4">
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-70"
-            >
-              {loading ? "Suche läuft…" : "Journeys suchen"}
-            </button>
-          </div>
-        </form>
-      </div>
+        <PlaceInput
+          label="Start"
+          value={form.origin}
+          invalid={invalidFields.includes("origin")}
+          onChange={(origin) => update({ origin })}
+        />
+        <PlaceInput
+          label="Ziel"
+          value={form.destination}
+          invalid={invalidFields.includes("destination")}
+          onChange={(destination) => update({ destination })}
+        />
+        <label className={LABEL_CLASS}>
+          Datum
+          <input
+            required
+            type="date"
+            aria-invalid={invalidFields.includes("date")}
+            min={minDate}
+            value={form.date}
+            onChange={(event) => update({ date: event.target.value })}
+            className={inputClass(invalidFields.includes("date"))}
+          />
+        </label>
+        <label className={LABEL_CLASS}>
+          Uhrzeit
+          <input
+            required
+            type="time"
+            value={form.time}
+            onChange={(event) => update({ time: event.target.value })}
+            className={inputClass()}
+          />
+        </label>
+        <label className={`${LABEL_CLASS} md:col-span-2`}>
+          Zeitangabe
+          <select
+            value={form.mode}
+            onChange={(event) => update({ mode: event.target.value as SearchMode })}
+            className={inputClass()}
+          >
+            <option value="arrival">{MODE_LABELS.arrival}</option>
+            <option value="departure">{MODE_LABELS.departure}</option>
+          </select>
+        </label>
+        <div className="flex items-end md:col-span-4">
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-70"
+          >
+            {loading ? "Suche läuft…" : "Verbindungen suchen"}
+          </button>
+        </div>
+      </form>
       {loading && (
         <p role="status" className="mt-3 text-sm text-indigo-700">
-          Journeys werden gesucht…
+          Verbindungen werden gesucht…
         </p>
       )}
-      {error && (
+      {state.status === "empty" && (
+        <p role="status" className="mt-3 rounded-md bg-slate-100 p-3 text-sm text-slate-700">
+          Keine Verbindungen gefunden. Versuche es mit einer anderen Uhrzeit.
+        </p>
+      )}
+      {state.status === "error" && (
         <p role="alert" className="mt-3 rounded-md bg-red-50 p-3 text-sm text-red-800">
-          {error}
+          {state.message}
         </p>
       )}
     </section>

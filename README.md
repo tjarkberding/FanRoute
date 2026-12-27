@@ -2,7 +2,7 @@
 
 FanRoute is a Django-based application that helps football fans plan away trips and discover potential encounters with other fan groups traveling on the same matchday.
 
-The repository contains a Django REST API backend and an early React frontend that lets you pick a trip and view its possible encounters.
+The repository contains a Django REST API backend and an early React frontend that lets you search for train journeys, pick a trip and view its possible encounters.
 
 ## Features
 
@@ -12,7 +12,7 @@ The repository contains a Django REST API backend and an early React frontend th
 - Find away-team routes for a match.
 - Create and manage user trips.
 - Calculate encounters between a user's trip and away-fan trips without storing them.
-- View trips and their potential encounters in a React web UI.
+- Search journeys and view trips with their potential encounters in a React web UI.
 
 ## Technology
 
@@ -38,7 +38,7 @@ FanRoute/
 └── frontend/               # React + TypeScript + Vite app
     └── src/
         ├── api/            # API client
-        ├── components/     # TripSelector, EncounterPanel, EncounterCard
+        ├── components/     # Journey search, trip list and encounters
         └── types/          # Shared TypeScript types
 ```
 
@@ -182,7 +182,7 @@ node e2e-smoke.mjs
 
 ## Development status
 
-The Django REST backend is under development. The frontend is an early version: it lists user trips and shows encounters for the selected trip, but it cannot yet create or edit trips or search journeys. Its UI text is in German.
+The Django REST backend is under development. The frontend is an early version: it searches journeys, lists user trips and shows encounters for the selected trip, but it cannot yet create, edit or delete trips. Its UI text is in German.
 
 Some areas are still incomplete, including authentication, a user relationship on trips, and support beyond the currently hardcoded Bundesliga team-to-city mapping.
 

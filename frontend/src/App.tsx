@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { getEncounters, getUserTrips } from "./api/client";
 import EncounterPanel from "./components/EncounterPanel";
 import JourneyResults from "./components/JourneyResults";
 import JourneySearch from "./components/JourneySearch";
 import TripSelector from "./components/TripSelector";
-import type { Encounter, Journey, Trip } from "./types";
+import type { Encounter, Trip } from "./types";
+import { useJourneySearch } from "./useJourneySearch";
 
 function App() {
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -14,10 +15,15 @@ function App() {
   const [encounters, setEncounters] = useState<Encounter[] | null>(null);
   const [encountersLoading, setEncountersLoading] = useState(false);
   const [encountersError, setEncountersError] = useState<string | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [searchResults, setSearchResults] = useState<Journey[] | null>(null);
-  const [mobileView, setMobileView] = useState<"trips" | "details">("trips");
-  const searchNowRef = useRef<(() => void) | null>(null);
+  // Phones show either the Trip list or the details; wider screens show both.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [searchUnfolded, setSearchUnfolded] = useState(false);
+  const search = useJourneySearch(showDetails);
+
+  function showDetails(open: boolean) {
+    setDetailsOpen(open);
+    setSearchUnfolded(false);
+  }
 
   useEffect(() => {
     getUserTrips()
@@ -31,10 +37,10 @@ function App() {
       });
   }, []);
 
-  const loadEncounters = useCallback(async (tripId: number) => {
+  async function selectTrip(tripId: number) {
+    search.cancel();
     setSelectedTripId(tripId);
-    setSearchResults(null);
-    setMobileView("details");
+    showDetails(true);
     setEncountersLoading(true);
     setEncountersError(null);
     setEncounters(null);
@@ -49,25 +55,9 @@ function App() {
     } finally {
       setEncountersLoading(false);
     }
-  }, []);
-
-  if (tripsLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center text-slate-600">
-        Fahrten werden geladen…
-      </div>
-    );
   }
 
-  if (tripsError) {
-    return (
-      <div className="flex min-h-screen items-center justify-center px-4">
-        <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-red-800">
-          Fehler beim Laden der Fahrten: {tripsError}
-        </div>
-      </div>
-    );
-  }
+  const showsTrip = search.state.status !== "loading" && search.state.status !== "found";
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -82,64 +72,41 @@ function App() {
 
       <main className="mx-auto max-w-5xl px-4 py-8">
         <JourneySearch
-          loading={searching}
-          searchNowRef={searchNowRef}
-          onSearchStart={() => {
-            setSearching(true);
-            setSearchResults(null);
-            setMobileView("details");
-          }}
-          onSearchComplete={(journeys) => {
-            setSearching(false);
-            setSearchResults(journeys);
-          }}
+          form={search.form}
+          minDate={search.minDate}
+          onFormChange={search.setForm}
+          state={search.state}
+          onSubmit={search.submit}
+          foldable={detailsOpen}
+          unfolded={searchUnfolded}
+          onUnfoldedChange={setSearchUnfolded}
         />
-        {searchResults?.length === 0 && (
-          <p
-            role="status"
-            className="mt-3 rounded-lg border border-slate-200 bg-white p-4 text-slate-700"
-          >
-            Keine Journeys gefunden.
-          </p>
-        )}
         <div className="mt-8 grid gap-8 md:grid-cols-3">
-          <div
-            className={`md:col-span-1 ${
-              mobileView === "trips" ? "block" : "hidden md:block"
-            }`}
-          >
+          <div className={`md:col-span-1 md:block ${detailsOpen ? "hidden" : ""}`}>
             <TripSelector
               trips={trips}
-              selectedTripId={selectedTripId}
-              onSelect={loadEncounters}
+              loading={tripsLoading}
+              error={tripsError}
+              selectedTripId={showsTrip ? selectedTripId : null}
+              onSelect={selectTrip}
             />
           </div>
 
-          <div
-            className={`md:col-span-2 ${
-              mobileView === "details" ? "block" : "hidden md:block"
-            }`}
-          >
+          <div className={`min-w-0 md:col-span-2 md:block ${detailsOpen ? "" : "hidden"}`}>
             <button
               type="button"
-              onClick={() => setMobileView("trips")}
+              onClick={() => showDetails(false)}
               className="mb-4 font-medium text-indigo-700 md:hidden"
             >
               ← Deine Fahrten
             </button>
-            {searching ? (
-              <div
-                role="status"
-                className="rounded-lg border border-slate-200 bg-white p-8 text-center text-slate-600"
-              >
-                Journeys werden gesucht…
-              </div>
-            ) : searchResults !== null ? (
+            {search.state.status === "found" && (
               <JourneyResults
-                journeys={searchResults}
-                onSearchFromNow={() => searchNowRef.current?.()}
+                journeys={search.state.journeys}
+                onSearchFromNow={search.searchFromNow}
               />
-            ) : (
+            )}
+            {showsTrip && (
               <EncounterPanel
                 encounters={encounters}
                 loading={encountersLoading}

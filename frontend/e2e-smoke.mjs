@@ -27,9 +27,12 @@ const trips = [
   trip(2, [journey(12, [firstLeg, sharedLeg]), journey(13, [{ ...firstLeg, id: 21 }, { ...sharedLeg, id: 22 }])]),
   trip(3, [journey(14, [sharedLeg]), journey(15, [{ ...sharedLeg, id: 23, departure_time: "2026-10-10T09:10:00.000001+02:00" }])]),
 ];
-const searchJourney = journey(90, [
-  leg(90, frankfurt, mannheim, "2026-10-10T08:00:00+02:00", "2026-10-10T09:00:00+02:00", "123", 0),
-  leg(91, mannheim, stuttgart, "2026-10-10T09:10:00+02:00", "2026-10-10T10:00:00+02:00", "456", 1),
+const overnightJourney = journey(90, [
+  leg(90, frankfurt, mannheim, "2026-10-09T23:50:00+02:00", "2026-10-10T00:40:00+02:00", "123", 0),
+  leg(91, mannheim, stuttgart, "2026-10-10T00:50:00+02:00", "2026-10-10T01:50:00+02:00", "456", 1),
+]);
+const upcomingJourney = journey(91, [
+  leg(92, frankfurt, stuttgart, "2026-10-10T00:45:00+02:00", "2026-10-10T01:55:00+02:00", "789", 0),
 ]);
 const encounter = {
   other_trip: { id: 20, trip_type: "AWAY", team_name: "Stuttgart", origin: "Frankfurt", destination: "Stuttgart" },
@@ -46,16 +49,20 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
 });
 try {
-  const page = await browser.newPage({ timezoneId: "Europe/Berlin" });
   if (process.env.SMOKE_MOCKS === "1") {
+    // A browser outside Germany shows that dates and times are German anyway.
+    const page = await browser.newPage({ timezoneId: "America/New_York" });
+    await page.clock.setFixedTime("2026-10-10T00:30:00+02:00");
     await page.setViewportSize({ width: 390, height: 844 });
     let mockTrips = [];
-    await page.route("**/api/trips/", (route) => route.fulfill({ json: mockTrips }));
+    await page.route("**/api/trips/", (route) =>
+      mockTrips ? route.fulfill({ json: mockTrips }) : route.fulfill({ status: 500 }));
     await page.route("**/api/trips/*/encounters/", (route) => {
       const singleOption = route.request().url().includes("/2/encounters/");
       const microsecondOptions = route.request().url().includes("/3/encounters/");
       return route.fulfill({ json: { encounters: [{ ...encounter, journey_ids: singleOption ? [12, 13] : microsecondOptions ? [14] : [10, 11] }] } });
     });
+    let searchGate = Promise.resolve();
     await page.route("**/api/journeys/search/**", async (route) => {
       const url = new URL(route.request().url());
       const searchedOrigin = url.searchParams.get("origin");
@@ -66,8 +73,8 @@ try {
         });
       }
       if (searchedOrigin === "Frankfurt") {
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        return route.fulfill({ json: { journeys: [searchJourney] } });
+        await searchGate;
+        return route.fulfill({ json: { journeys: [overnightJourney, upcomingJourney] } });
       }
       if (searchedOrigin === "Atlantis") {
         return route.fulfill({
@@ -84,119 +91,143 @@ try {
       });
     });
 
-    await page.goto(BASE_URL);
-    await page.getByText("Du hast noch keine Fahrten.").waitFor();
-    await page.getByRole("link", { name: "Suche nach einer Journey" }).click();
     const originInput = page.getByLabel("Start");
     const destinationInput = page.getByLabel("Ziel");
     const dateInput = page.getByLabel("Datum");
     const timeInput = page.getByLabel("Uhrzeit");
     const modeInput = page.getByLabel("Zeitangabe");
-    assert.equal(await originInput.getAttribute("type"), "text");
-    assert.equal(await originInput.getAttribute("list"), null);
-    assert.equal(await destinationInput.getAttribute("type"), "text");
-    assert.equal(await destinationInput.getAttribute("list"), null);
-    const today = await page.evaluate(() => {
-      const parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Europe/Berlin",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).formatToParts(new Date());
-      const value = (type) => parts.find((part) => part.type === type).value;
-      return `${value("year")}-${value("month")}-${value("day")}`;
-    });
-    assert.equal(await dateInput.getAttribute("min"), today);
-    assert.equal(await dateInput.inputValue(), today);
-    assert.match(await timeInput.inputValue(), /^\d{2}:00$/);
+    const submit = page.getByRole("button", { name: "Verbindungen suchen" });
+    const results = page.getByRole("heading", { name: "Gefundene Verbindungen" });
+    const running = page.getByRole("status").getByText("Verbindungen werden gesucht…");
+    const alert = page.getByRole("alert");
+    const emptyList = page.getByText("Du hast noch keine Fahrten.");
+    const holdSearch = () => {
+      let release;
+      searchGate = new Promise((resolve) => { release = resolve; });
+      return release;
+    };
+    const searchParamsAfter = async (action) => {
+      const [request] = await Promise.all([
+        page.waitForRequest("**/api/journeys/search/**"),
+        action(),
+      ]);
+      return Object.fromEntries(new URL(request.url()).searchParams);
+    };
+
+    await page.goto(BASE_URL);
+    await emptyList.waitFor();
+    await page.getByRole("link", { name: "Suche nach einer Verbindung" }).click();
+    for (const input of [originInput, destinationInput]) {
+      assert.equal(await input.getAttribute("type"), "text");
+      assert.equal(await input.getAttribute("list"), null);
+    }
+    assert.equal(await dateInput.getAttribute("min"), "2026-10-10");
+    assert.equal(await dateInput.inputValue(), "2026-10-10");
+    assert.equal(await timeInput.inputValue(), "01:00");
     assert.equal(await modeInput.inputValue(), "arrival");
 
     await originInput.fill("Frankfurt");
     await destinationInput.fill("Stuttgart");
-    const requestPromise = page.waitForRequest("**/api/journeys/search/**");
-    await page.getByRole("button", { name: "Journeys suchen" }).click();
-    await page.getByText("Journeys werden gesucht…").first().waitFor();
-    await page.getByRole("heading", { name: "Gefundene Journeys" }).waitFor();
-    assert.match(await page.locator("table").innerText(), /Frankfurt → Stuttgart/);
-    assert.match(await page.locator("table").innerText(), /08:00 Uhr/);
-    assert.match(await page.locator("table").innerText(), /10:00 Uhr/);
-    assert.match(await page.locator("table").innerText(), /2 Std./);
-    assert.match(await page.locator("table").innerText(), /1 Umstieg/);
-    assert.match(await page.locator("table").innerText(), /ICE 123, ICE 456/);
-    assert.match(await page.locator("table").innerText(), /schon abgefahren/);
-    assert.equal(await page.getByRole("button", { name: "Ab jetzt suchen" }).isVisible(), true);
+    let release = holdSearch();
+    assert.deepEqual(await searchParamsAfter(() => submit.click()), {
+      origin: "Frankfurt", destination: "Stuttgart", datetime: "2026-10-10T01:00:00", mode: "arrival",
+    });
+    await running.waitFor();
+    release();
+    await results.waitFor();
+    const table = page.locator("table");
+    const text = await table.innerText();
+    for (const expected of [
+      /Frankfurt → Stuttgart/, /23:50\s+Fr\., 09\.10\./, /01:50\s+Sa\., 10\.10\./, /2 Std\./,
+      /1 Std\. 10 Min\./, /ICE 123, ICE 456/,
+    ]) assert.match(text, expected);
+    assert.equal(await table.getByText("schon abgefahren").count(), 1);
+    await page.getByText("1 Verbindung ist schon abgefahren.").waitFor();
+    assert.equal(await emptyList.isVisible(), false);
+    assert.equal(await originInput.isVisible(), false);
     assert.equal(
-      await page.getByText("Du hast noch keine Fahrten.").isVisible(),
-      false,
+      await page.evaluate(() => {
+        const element = document.querySelector("table");
+        return element.getBoundingClientRect().right <= window.innerWidth &&
+          element.scrollWidth <= element.parentElement.clientWidth;
+      }),
+      true,
+      "The results fit a phone screen",
     );
-    await page.getByRole("button", { name: /Suche ändern/ }).click();
-    const request = await requestPromise;
-    const searchParams = new URL(request.url()).searchParams;
-    assert.equal(searchParams.get("mode"), "arrival");
-    assert.match(searchParams.get("datetime"), /^\d{4}-\d{2}-\d{2}T\d{2}:00:00$/);
-    await page.getByRole("button", { name: "Frankfurt → Stuttgart" }).click();
+    await table.getByRole("button").first().click();
     assert.equal(await page.getByText("Mannheim", { exact: true }).count(), 2);
 
-    await modeInput.selectOption("departure");
-    const departureRequestPromise = page.waitForRequest("**/api/journeys/search/**");
-    const departureResponsePromise = page.waitForResponse("**/api/journeys/search/**");
-    await page.getByRole("button", { name: "Journeys suchen" }).click();
-    const [departureRequest] = await Promise.all([
-      departureRequestPromise,
-      departureResponsePromise,
-    ]);
-    assert.equal(
-      new URL(departureRequest.url()).searchParams.get("mode"),
-      "departure",
-    );
-    const nowSearchResponse = page.waitForResponse("**/api/journeys/search/**");
-    const nowSearchRequest = page.waitForRequest("**/api/journeys/search/**");
-    await page.getByRole("button", { name: "Ab jetzt suchen" }).click();
-    const [response, nowRequest] = await Promise.all([
-      nowSearchResponse,
-      nowSearchRequest,
-    ]);
-    assert.equal(response.status(), 200);
-    assert.equal(
-      new URL(nowRequest.url()).searchParams.get("mode"),
-      "departure",
-    );
+    // "Ab jetzt suchen" repeats the search shown, not the edited form.
+    await page.getByRole("button", { name: "Suche ändern: Frankfurt → Stuttgart, Sa., 10.10., Ankunft bis 01:00 Uhr" }).click();
+    await originInput.fill("");
+    const fromNow = page.getByRole("button", { name: "Ab jetzt suchen" });
+    assert.deepEqual(await searchParamsAfter(() => fromNow.click()), {
+      origin: "Frankfurt", destination: "Stuttgart", datetime: "2026-10-10T00:30:00", mode: "departure",
+    });
+    await results.waitFor();
+    await page.getByRole("button", { name: /Suche ändern: Frankfurt.*Abfahrt ab 00:30 Uhr/ }).click();
 
-    await page.getByRole("button", { name: /Suche ändern/ }).click();
-    assert.equal(await modeInput.inputValue(), "departure");
     await originInput.fill("Atlantis");
-    await page.getByRole("button", { name: "Journeys suchen" }).click();
-    await page.getByRole("alert").getByText(/Atlantis/).waitFor();
-    assert.match(await page.getByRole("alert").innerText(), /Ort nicht erkannt/);
+    await submit.click();
+    await alert.getByText("Ort nicht erkannt (Start: Atlantis)").waitFor();
     assert.equal(await originInput.getAttribute("aria-invalid"), "true");
     assert.equal(await destinationInput.getAttribute("aria-invalid"), "false");
+    assert.equal(await emptyList.isVisible(), true);
 
     await originInput.fill("Frankfurt");
     await destinationInput.fill("Atlantis");
-    await page.getByRole("button", { name: "Journeys suchen" }).click();
-    await page.getByRole("alert").getByText(/Atlantis/).waitFor();
+    await submit.click();
+    await alert.getByText("Ort nicht erkannt (Ziel: Atlantis)").waitFor();
     assert.equal(await originInput.getAttribute("aria-invalid"), "false");
     assert.equal(await destinationInput.getAttribute("aria-invalid"), "true");
 
     await destinationInput.fill("Stuttgart");
     await originInput.fill("Leere Suche");
-    await page.getByRole("button", { name: "Journeys suchen" }).click();
-    const noJourneys = page.getByText("Keine Journeys gefunden.", { exact: true });
-    await noJourneys.waitFor();
-    assert.equal(
-      await noJourneys.evaluate(
-        (element) => element.previousElementSibling?.id === "journey-search",
-      ),
-      true,
-    );
+    await submit.click();
+    await page.getByRole("status").getByText("Keine Verbindungen gefunden.").waitFor();
+    assert.equal(await emptyList.isVisible(), true);
 
     await originInput.fill("Offline");
-    await page.getByRole("button", { name: "Journeys suchen" }).click();
-    await page.getByRole("alert").getByText("Fahrplandienst nicht erreichbar.", { exact: false }).waitFor();
-    await page.getByRole("button", { name: "← Deine Fahrten" }).click();
-    await page.getByText("Du hast noch keine Fahrten.").waitFor();
+    await submit.click();
+    await alert.getByText("Fahrplandienst nicht erreichbar.").waitFor();
 
+    // A tab left open past midnight must not search for yesterday.
+    await page.clock.setFixedTime("2026-10-11T00:10:00+02:00");
+    await submit.click();
+    await alert.getByText("Das Datum liegt in der Vergangenheit.").waitFor();
+    assert.equal(await dateInput.getAttribute("min"), "2026-10-11");
+
+    // The search stays usable when the Trips cannot be loaded.
+    mockTrips = null;
+    await page.clock.setFixedTime("2026-10-10T23:30:00+02:00");
+    await page.reload();
+    await page.getByText("Fehler beim Laden der Fahrten").waitFor();
+    assert.equal(await dateInput.getAttribute("min"), "2026-10-10");
+    assert.equal(await dateInput.inputValue(), "2026-10-11");
+    assert.equal(await timeInput.inputValue(), "00:00");
+    await originInput.fill("Frankfurt");
+    await destinationInput.fill("Stuttgart");
+    await submit.click();
+    await results.waitFor();
+
+    // Selecting a Trip replaces a running search.
     mockTrips = trips;
+    await page.reload();
+    await originInput.fill("Frankfurt");
+    await destinationInput.fill("Stuttgart");
+    release = holdSearch();
+    await searchParamsAfter(() => submit.click());
+    await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).click();
+    await page.getByRole("heading", { name: "Mögliche Begegnungen" }).waitFor();
+    assert.equal(await running.count(), 0);
+    release();
+    await page.waitForTimeout(300);
+    assert.equal(await results.count(), 0);
+    assert.equal(await page.getByRole("heading", { name: "Mögliche Begegnungen" }).isVisible(), true);
+    assert.equal(await originInput.isVisible(), false);
+    await page.getByRole("button", { name: "← Deine Fahrten" }).click();
+    assert.equal(await originInput.isVisible(), true);
+
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.reload();
     await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).click();
@@ -223,6 +254,7 @@ try {
     await page.getByRole("button", { name: /Frankfurt → München/ }).last().click();
     await page.getByText("Deine passenden Reiseoptionen", { exact: false }).waitFor();
   } else {
+    const page = await browser.newPage({ timezoneId: "Europe/Berlin" });
     await page.goto(BASE_URL);
     await page.getByRole("button", { name: /Frankfurt → München/ }).first().click();
     await page.getByRole("heading", { name: "Mögliche Begegnungen" }).waitFor();

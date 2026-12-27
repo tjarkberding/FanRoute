@@ -1,40 +1,11 @@
-import type { Encounter, Leg, Trip } from "../types";
+import type { Encounter, Trip } from "../types";
+import { formatTime } from "../germanTime";
 import { legSignature } from "../legSignature";
+import LegDisplay from "./LegDisplay";
 
 interface EncounterCardProps {
   encounter: Encounter;
   trip: Trip | null;
-}
-
-function formatTime(isoString: string): string {
-  return new Date(isoString).toLocaleTimeString("de-DE", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function LegDisplay({ leg, shared }: { leg: Leg; shared: boolean }) {
-  return (
-    <div className={`rounded-md p-3 ${shared ? "bg-indigo-50 ring-1 ring-indigo-200" : "bg-slate-50"}`}>
-      <div className="flex items-center justify-between">
-        <span className="font-medium text-slate-800">
-          {leg.train_type} {leg.train_number}
-        </span>
-        {shared && <span className="text-xs text-indigo-700">Gemeinsame Strecke</span>}
-      </div>
-      <div className="mt-2 flex items-center justify-between text-sm">
-        <div className="text-slate-700">
-          <div className="font-medium">{leg.origin.name}</div>
-          <div className="text-slate-500">{formatTime(leg.departure_time)}</div>
-        </div>
-        <div className="px-4 text-slate-400">→</div>
-        <div className="text-right text-slate-700">
-          <div className="font-medium">{leg.destination.name}</div>
-          <div className="text-slate-500">{formatTime(leg.arrival_time)}</div>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 export default function EncounterCard({ encounter, trip }: EncounterCardProps) {

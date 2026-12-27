@@ -24,6 +24,17 @@ export interface Journey {
   legs: Leg[];
 }
 
+export type SearchMode = "arrival" | "departure";
+
+/** Date and time are German local time, formatted as in date and time inputs. */
+export interface JourneyQuery {
+  origin: string;
+  destination: string;
+  date: string;
+  time: string;
+  mode: SearchMode;
+}
+
 export interface JourneySearchResponse {
   journeys: Journey[];
 }
