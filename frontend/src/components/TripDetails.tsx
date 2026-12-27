@@ -99,9 +99,9 @@ export default function TripDetails({
           ))}
         </section>
       ) : (
-      <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-slate-500">
-        Wähle eine Fahrt aus, um mögliche Begegnungen zu sehen.
-      </div>
+        <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-slate-500">
+          Wähle eine Fahrt aus, um mögliche Begegnungen zu sehen.
+        </div>
       )}
 
       {tripToDelete && (
