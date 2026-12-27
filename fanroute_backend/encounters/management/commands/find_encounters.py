@@ -22,8 +22,8 @@ class Command(BaseCommand):
             trip = Trip.objects.select_related(
                 "match__away_team", "match__home_team"
             ).get(id=trip_id)
-        except Trip.DoesNotExist:
-            raise CommandError(f"Trip with id {trip_id} does not exist")
+        except Trip.DoesNotExist as exc:
+            raise CommandError(f"Trip with id {trip_id} does not exist") from exc
 
         if trip.trip_type == Trip.TripType.AWAY:
             self.stdout.write(

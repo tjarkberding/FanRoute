@@ -12,8 +12,27 @@ dependencies = [
     "requests>=2.32.5",
 ]
 
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["B", "E501", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# Django generates these.
+"**/migrations/*" = ["E501"]
+
 [tool.mypy]
 plugins = ["mypy_django_plugin.main"]
 
 [tool.django-stubs]
 django_settings_module = "core.settings"
+
+[dependency-groups]
+dev = [
+    "django-stubs[compatible-mypy]>=6.1.4",
+    "djangorestframework-stubs>=3.18.2",
+    "mypy>=2.5.0",
+    "ruff>=0.17.8",
+    "types-requests>=2.33.0.20261030",
+]

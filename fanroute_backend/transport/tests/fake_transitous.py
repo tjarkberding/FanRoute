@@ -85,7 +85,8 @@ class FakeTransitous:
         if url.endswith("/v1/geocode"):
             response.json.return_value = self.geocode.get(params["text"], [])
         else:
-            response.json.return_value = {"itineraries": self.itineraries[:params["numItineraries"]]}
+            itineraries = self.itineraries[:params["numItineraries"]]
+            response.json.return_value = {"itineraries": itineraries}
         return response
 
     def params_for(self, path: str) -> list[dict]:

@@ -26,7 +26,7 @@ def without_duplicate_trains(itineraries: list[dict]) -> list[dict]:
 
 def _rides(itinerary: dict) -> list[dict]:
     """The itinerary's trains: consecutive Legs with one train number are one ride."""
-    rides = []
+    rides: list[dict] = []
     for leg in itinerary.get("legs", []):
         if leg.get("mode") == "WALK":
             continue

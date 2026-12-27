@@ -10,6 +10,8 @@ Backend, from `fanroute_backend/` with the venv active (`.\.venv\Scripts\Activat
 
 ```powershell
 python manage.py test                               # all tests; or name an app or test module
+ruff check .                                        # --fix repairs most findings
+mypy .
 python manage.py runserver
 python manage.py create_test_data [--clean]         # --clean deletes and recreates it
 python manage.py find_encounters --trip_id <id>
@@ -37,7 +39,6 @@ CI (`.github/workflows/ci.yml`) runs all of these checks plus `makemigrations --
 - Services call `raise_for_status()` and let exceptions propagate; views and commands handle them.
 - Tests live in `<app>/tests/` and mock `requests.get` (for example
   `patch("transport.services.railway.requests.get")`).
-- Maximum line length: 100 characters (soft limit).
 - UI texts are in German.
 
 ## Gotchas

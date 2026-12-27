@@ -2,7 +2,7 @@ from datetime import timedelta
 from django.db import transaction
 
 from football.models import Match
-from transport.models import Journey, Trip
+from transport.models import Trip
 from transport.services.railway import RailwayService, UnknownPlacesError
 
 
