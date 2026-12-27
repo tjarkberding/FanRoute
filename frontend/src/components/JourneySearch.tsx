@@ -10,7 +10,7 @@ const MODE_LABELS: Record<SearchMode, string> = {
 const LABEL_CLASS = "flex flex-col gap-1 text-sm font-medium text-slate-700";
 
 function inputClass(invalid = false): string {
-  return `min-w-0 rounded-md border px-3 py-2 font-normal ${
+  return `h-10 min-w-0 rounded-md border px-3 py-2 font-normal ${
     invalid ? "border-red-500 bg-red-50" : "border-slate-300"
   }`;
 }
@@ -145,7 +145,7 @@ export default function JourneySearch({
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-70"
+            className="h-10 w-full rounded-md bg-indigo-600 px-4 font-medium text-white hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-70"
           >
             {loading ? "Sucht…" : "Suchen"}
           </button>
