@@ -23,6 +23,7 @@ function App() {
   const [listWithResults, setListWithResults] = useState(false);
   const [searchUnfolded, setSearchUnfolded] = useState(false);
   const confirmationOpen = useRef(false);
+  const searchMayOpenDetails = useRef(true);
   const searchFinishedDuringConfirmation = useRef(false);
   const listWithResultsBeforeConfirmation = useRef(false);
   const deleteButton = useRef<HTMLButtonElement | null>(null);
@@ -32,7 +33,7 @@ function App() {
   const search = useJourneySearch((found) => {
     if (confirmationOpen.current) {
       searchFinishedDuringConfirmation.current = found;
-    } else {
+    } else if (searchMayOpenDetails.current) {
       showDetails(found);
     }
   });
@@ -52,7 +53,10 @@ function App() {
       setEncountersLoading(false);
       setEncountersError(null);
     }
-    if (!navigatedAway && !returnToDetails) showDetails(false);
+    if (!navigatedAway && !returnToDetails) {
+      searchMayOpenDetails.current = false;
+      showDetails(false);
+    }
     if (!navigatedAway && focusWasInConfirmation) setFocusTarget({ target: "list" });
   });
   // Only the response for the Trip selected last may be shown.
@@ -166,6 +170,7 @@ function App() {
           onSubmit={() => {
             saving.navigateAway();
             confirmationOpen.current = false;
+            searchMayOpenDetails.current = true;
             deleting.navigateAway();
             search.submit();
           }}
@@ -202,6 +207,7 @@ function App() {
               onClick={() => {
                 saving.navigateAway();
                 confirmationOpen.current = false;
+                searchMayOpenDetails.current = false;
                 deleting.navigateAway();
                 showDetails(false);
               }}
@@ -230,6 +236,7 @@ function App() {
                   onSearchFromNow={() => {
                     saving.navigateAway();
                     confirmationOpen.current = false;
+                    searchMayOpenDetails.current = true;
                     deleting.navigateAway();
                     search.searchFromNow();
                   }}

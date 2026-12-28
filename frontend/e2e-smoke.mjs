@@ -603,6 +603,25 @@ try {
     assert.equal(await page.getByRole("heading", { name: "Deine Fahrt" }).evaluate((element) => document.activeElement === element), true);
     await page.setViewportSize({ width: 1280, height: 900 });
     assert.equal(await page.getByText("1 mögliche Begegnung:").count(), 0);
+
+    // A search started earlier must not undo the return to the list after deletion.
+    mockTrips = [...trips];
+    deleteMissing = false;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await originInput.fill("Frankfurt");
+    await destinationInput.fill("Stuttgart");
+    release = holdSearch();
+    await submit.click();
+    await running.waitFor();
+    await deleteButton("Frankfurt", "Stuttgart").click();
+    await page.getByRole("button", { name: "Fahrt löschen" }).click();
+    await deleteButton("Frankfurt", "München").waitFor();
+    release();
+    await page.locator("h2").filter({ hasText: "Gefundene Verbindungen" }).waitFor({ state: "attached" });
+    assert.equal(await deleteButton("Frankfurt", "München").isVisible(), true);
+    assert.equal(await results.isVisible(), false);
+    assert.equal(await page.getByRole("heading", { name: "Deine Fahrt" }).evaluate((element) => document.activeElement === element), true);
   } else {
     const page = await browser.newPage({ timezoneId: "Europe/Berlin" });
     await page.goto(BASE_URL);
