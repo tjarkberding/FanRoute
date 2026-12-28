@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { deleteTrip, getEncounters, getUserTrips } from "./api/client";
+import { getEncounters, getUserTrips } from "./api/client";
+import DeleteTripConfirmation from "./components/DeleteTripConfirmation";
 import JourneyResults from "./components/JourneyResults";
 import JourneySearch from "./components/JourneySearch";
 import TripDetails from "./components/TripDetails";
 import TripSelector from "./components/TripSelector";
 import type { Encounter, Trip } from "./types";
+import { DELETE_FAILED_MESSAGE, useDeleteTrip } from "./useDeleteTrip";
 import { useJourneySearch } from "./useJourneySearch";
 import { SAVE_FAILED_MESSAGE, useSaveTrip } from "./useSaveTrip";
 
@@ -16,9 +18,6 @@ function App() {
   const [encounters, setEncounters] = useState<Encounter[] | null>(null);
   const [encountersLoading, setEncountersLoading] = useState(false);
   const [encountersError, setEncountersError] = useState<string | null>(null);
-  const [pendingDeleteTripId, setPendingDeleteTripId] = useState<number | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deletingTrip, setDeletingTrip] = useState(false);
   // Phones show either the Trip list or the details; wider screens show both.
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [searchUnfolded, setSearchUnfolded] = useState(false);
@@ -27,8 +26,21 @@ function App() {
     setTrips((current) => [trip, ...current.filter(({ id }) => id !== trip.id)]);
     if (!navigatedAway) void selectTrip(trip.id);
   });
+  const deleting = useDeleteTrip((tripId, returnToDetails, navigatedAway) => {
+    setTrips((current) => current.filter(({ id }) => id !== tripId));
+    if (selectedTrip.current === tripId) {
+      encounterRequest.current += 1;
+      selectedTrip.current = null;
+      setSelectedTripId(null);
+      setEncounters(null);
+      setEncountersLoading(false);
+      setEncountersError(null);
+    }
+    if (!navigatedAway && !returnToDetails) showDetails(false);
+  });
   // Only the response for the Trip selected last may be shown.
   const encounterRequest = useRef(0);
+  const selectedTrip = useRef<number | null>(null);
 
   function showDetails(open: boolean) {
     setDetailsOpen(open);
@@ -53,8 +65,10 @@ function App() {
 
   async function selectTrip(tripId: number) {
     saving.navigateAway();
+    deleting.navigateAway();
     const request = ++encounterRequest.current;
     search.cancel();
+    selectedTrip.current = tripId;
     setSelectedTripId(tripId);
     showDetails(true);
     setEncountersLoading(true);
@@ -75,42 +89,23 @@ function App() {
   }
 
   function requestDeleteTrip(tripId: number) {
-    saving.navigateAway();
-    search.cancel();
-    setPendingDeleteTripId(tripId);
-    setDeleteError(null);
+    const trip = trips.find(({ id }) => id === tripId);
+    if (!trip) return;
+    deleting.request(trip, detailsOpen);
     showDetails(true);
   }
 
   function cancelDeleteTrip() {
-    setPendingDeleteTripId(null);
-    setDeleteError(null);
-  }
-
-  async function confirmDeleteTrip() {
-    if (pendingDeleteTripId === null || deletingTrip) return;
-    const tripId = pendingDeleteTripId;
-    setDeletingTrip(true);
-    setDeleteError(null);
-    try {
-      await deleteTrip(tripId);
-      setTrips((current) => current.filter(({ id }) => id !== tripId));
-      setPendingDeleteTripId(null);
-      if (selectedTripId === tripId) {
-        encounterRequest.current += 1;
-        setSelectedTripId(null);
-        setEncounters(null);
-        setEncountersLoading(false);
-        setEncountersError(null);
-      }
-    } catch {
-      setDeleteError("Die Fahrt konnte nicht gelöscht werden.");
-    } finally {
-      setDeletingTrip(false);
-    }
+    const returnToDetails = deleting.cancel();
+    if (returnToDetails !== undefined) showDetails(returnToDetails);
   }
 
   const showsTrip = search.state.status !== "loading" && search.state.status !== "found";
+  const confirmation = deleting.state.status === "confirming" ||
+    ((deleting.state.status === "deleting" || deleting.state.status === "failed") &&
+      !deleting.state.navigatedAway)
+    ? deleting.state
+    : null;
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -131,6 +126,7 @@ function App() {
           state={search.state}
           onSubmit={() => {
             saving.navigateAway();
+            deleting.navigateAway();
             search.submit();
           }}
           foldable={detailsOpen}
@@ -142,6 +138,11 @@ function App() {
             {SAVE_FAILED_MESSAGE}
           </p>
         )}
+        {deleting.state.status === "failed" && deleting.state.navigatedAway && (
+          <p role="alert" className="mt-3 rounded-md bg-red-50 p-3 text-sm text-red-800">
+            {DELETE_FAILED_MESSAGE}
+          </p>
+        )}
         <div className="mt-8 grid gap-8 md:grid-cols-3">
           <div className={`md:col-span-1 md:block ${detailsOpen ? "hidden" : ""}`}>
             <TripSelector
@@ -151,7 +152,7 @@ function App() {
               selectedTripId={showsTrip ? selectedTripId : null}
               onSelect={selectTrip}
               onDelete={requestDeleteTrip}
-              deleting={deletingTrip}
+              deleting={deleting.state.status === "deleting"}
             />
           </div>
 
@@ -160,23 +161,39 @@ function App() {
               type="button"
               onClick={() => {
                 saving.navigateAway();
+                deleting.navigateAway();
                 showDetails(false);
               }}
               className="mb-4 font-medium text-indigo-700 md:hidden"
             >
               ← Deine Fahrten
             </button>
-            {search.state.status === "found" && (
-              <JourneyResults
-                journeys={search.state.journeys}
-                onSearchFromNow={() => {
+            {confirmation && (
+              <DeleteTripConfirmation
+                trip={confirmation.trip}
+                deleting={confirmation.status === "deleting"}
+                failed={confirmation.status === "failed"}
+                onConfirm={() => {
                   saving.navigateAway();
-                  search.searchFromNow();
+                  void deleting.confirm();
                 }}
-                saveState={saving.state}
-                onSave={saving.save}
-                onChoose={saving.clearFailure}
+                onCancel={cancelDeleteTrip}
               />
+            )}
+            {search.state.status === "found" && (
+              <div hidden={!!confirmation}>
+                <JourneyResults
+                  journeys={search.state.journeys}
+                  onSearchFromNow={() => {
+                    saving.navigateAway();
+                    deleting.navigateAway();
+                    search.searchFromNow();
+                  }}
+                  saveState={saving.state}
+                  onSave={saving.save}
+                  onChoose={saving.clearFailure}
+                />
+              </div>
             )}
             {showsTrip && (
               <TripDetails
@@ -185,11 +202,6 @@ function App() {
                 loading={encountersLoading}
                 error={encountersError}
                 trip={trips.find((trip) => trip.id === selectedTripId) ?? null}
-                tripToDelete={trips.find((trip) => trip.id === pendingDeleteTripId) ?? null}
-                deleteError={deleteError}
-                deleting={deletingTrip}
-                onDeleteConfirm={() => void confirmDeleteTrip()}
-                onDeleteCancel={cancelDeleteTrip}
               />
             )}
           </div>
