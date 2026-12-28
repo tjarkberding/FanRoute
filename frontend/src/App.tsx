@@ -20,30 +20,18 @@ function App() {
   const [encountersError, setEncountersError] = useState<string | null>(null);
   // Phones show either the Trip list or the details; wider screens show both.
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [listWithResults, setListWithResults] = useState(false);
   const [searchUnfolded, setSearchUnfolded] = useState(false);
-  const confirmationOpen = useRef(false);
-  const searchMayOpenDetails = useRef(true);
-  const searchFinishedDuringConfirmation = useRef(false);
-  const listWithResultsBeforeConfirmation = useRef(false);
   const deleteButton = useRef<HTMLButtonElement | null>(null);
   const confirmationArea = useRef<HTMLDivElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
   const [focusTarget, setFocusTarget] = useState<{ target: "delete" | "list" } | null>(null);
-  const search = useJourneySearch((found) => {
-    if (confirmationOpen.current) {
-      searchFinishedDuringConfirmation.current = found;
-    } else if (searchMayOpenDetails.current) {
-      showDetails(found);
-    }
-  });
+  const search = useJourneySearch(showDetails);
   const saving = useSaveTrip((trip, navigatedAway) => {
     setTrips((current) => [trip, ...current.filter(({ id }) => id !== trip.id)]);
     if (!navigatedAway) void selectTrip(trip.id);
   });
-  const deleting = useDeleteTrip((tripId, returnToDetails, navigatedAway) => {
+  const deleting = useDeleteTrip((tripId, navigatedAway) => {
     const focusWasInConfirmation = confirmationArea.current?.contains(document.activeElement);
-    confirmationOpen.current = false;
     setTrips((current) => current.filter(({ id }) => id !== tripId));
     if (selectedTrip.current === tripId) {
       encounterRequest.current += 1;
@@ -53,10 +41,7 @@ function App() {
       setEncountersLoading(false);
       setEncountersError(null);
     }
-    if (!navigatedAway && !returnToDetails) {
-      searchMayOpenDetails.current = false;
-      showDetails(false);
-    }
+    if (!navigatedAway) showDetails(false);
     if (!navigatedAway && focusWasInConfirmation) setFocusTarget({ target: "list" });
   });
   // Only the response for the Trip selected last may be shown.
@@ -65,7 +50,6 @@ function App() {
 
   function showDetails(open: boolean) {
     setDetailsOpen(open);
-    setListWithResults(false);
     setSearchUnfolded(false);
   }
 
@@ -74,8 +58,7 @@ function App() {
     if (focusTarget.target === "delete") {
       deleteButton.current?.focus();
     } else if (focusTarget.target === "list") {
-      const target = listArea.current?.querySelector<HTMLElement>("h2, a") ?? listArea.current;
-      target?.focus();
+      listArea.current?.focus();
     }
   }, [focusTarget]);
 
@@ -97,7 +80,6 @@ function App() {
 
   async function selectTrip(tripId: number) {
     saving.navigateAway();
-    confirmationOpen.current = false;
     deleting.navigateAway();
     const request = ++encounterRequest.current;
     search.cancel();
@@ -121,26 +103,15 @@ function App() {
     }
   }
 
-  function requestDeleteTrip(tripId: number, button: HTMLButtonElement) {
+  function requestDeleteTrip(tripId: number) {
     const trip = trips.find(({ id }) => id === tripId);
     if (!trip) return;
-    deleteButton.current = button;
-    confirmationOpen.current = true;
-    searchFinishedDuringConfirmation.current = false;
-    listWithResultsBeforeConfirmation.current = listWithResults;
-    deleting.request(trip, detailsOpen && !listWithResults);
-    showDetails(true);
+    deleting.request(trip);
   }
 
   function cancelDeleteTrip() {
-    const returnToDetails = deleting.cancel();
-    confirmationOpen.current = false;
-    if (returnToDetails !== undefined) {
-      const showBoth = listWithResultsBeforeConfirmation.current || searchFinishedDuringConfirmation.current;
-      showDetails(returnToDetails || showBoth);
-      setListWithResults(showBoth);
-      setFocusTarget({ target: "delete" });
-    }
+    deleting.cancel();
+    setFocusTarget({ target: "delete" });
   }
 
   const showsTrip = search.state.status !== "loading" && search.state.status !== "found";
@@ -169,8 +140,6 @@ function App() {
           state={search.state}
           onSubmit={() => {
             saving.navigateAway();
-            confirmationOpen.current = false;
-            searchMayOpenDetails.current = true;
             deleting.navigateAway();
             search.submit();
           }}
@@ -189,15 +158,13 @@ function App() {
           </p>
         )}
         <div className="mt-8 grid gap-8 md:grid-cols-3">
-          <div ref={listArea} tabIndex={-1} aria-label="Deine Fahrt" className={`md:col-span-1 md:block ${detailsOpen && !listWithResults ? "hidden" : ""}`}>
+          <div ref={listArea} tabIndex={-1} aria-label="Deine Fahrt" className={`md:col-span-1 md:block ${detailsOpen ? "hidden" : ""}`}>
             <TripSelector
               trips={trips}
               loading={tripsLoading}
               error={tripsError}
               selectedTripId={showsTrip ? selectedTripId : null}
               onSelect={selectTrip}
-              onDelete={requestDeleteTrip}
-              deleting={deleting.state.status === "deleting"}
             />
           </div>
 
@@ -206,8 +173,6 @@ function App() {
               type="button"
               onClick={() => {
                 saving.navigateAway();
-                confirmationOpen.current = false;
-                searchMayOpenDetails.current = false;
                 deleting.navigateAway();
                 showDetails(false);
               }}
@@ -215,28 +180,11 @@ function App() {
             >
               ← Deine Fahrten
             </button>
-            {confirmation && (
-              <div ref={confirmationArea}>
-                <DeleteTripConfirmation
-                  trip={confirmation.trip}
-                  deleting={confirmation.status === "deleting"}
-                  failed={confirmation.status === "failed"}
-                  onConfirm={() => {
-                    saving.navigateAway();
-                    void deleting.confirm();
-                  }}
-                  onCancel={cancelDeleteTrip}
-                />
-              </div>
-            )}
             {search.state.status === "found" && (
-              <div hidden={!!confirmation}>
                 <JourneyResults
                   journeys={search.state.journeys}
                   onSearchFromNow={() => {
                     saving.navigateAway();
-                    confirmationOpen.current = false;
-                    searchMayOpenDetails.current = true;
                     deleting.navigateAway();
                     search.searchFromNow();
                   }}
@@ -244,7 +192,6 @@ function App() {
                   onSave={saving.save}
                   onChoose={saving.clearFailure}
                 />
-              </div>
             )}
             {showsTrip && (
               <TripDetails
@@ -253,6 +200,22 @@ function App() {
                 loading={encountersLoading}
                 error={encountersError}
                 trip={trips.find((trip) => trip.id === selectedTripId) ?? null}
+                deleteButton={deleteButton}
+                onDelete={() => {
+                  if (selectedTripId !== null) requestDeleteTrip(selectedTripId);
+                }}
+                deleting={deleting.state.status === "deleting"}
+                confirmation={confirmation && (
+                  <div ref={confirmationArea}>
+                    <DeleteTripConfirmation
+                      trip={confirmation.trip}
+                      deleting={confirmation.status === "deleting"}
+                      failed={confirmation.status === "failed"}
+                      onConfirm={() => void deleting.confirm()}
+                      onCancel={cancelDeleteTrip}
+                    />
+                  </div>
+                )}
               />
             )}
           </div>

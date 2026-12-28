@@ -4,29 +4,28 @@ import type { Trip } from "./types";
 
 export type DeleteState =
   | { status: "idle" }
-  | { status: "confirming"; trip: Trip; returnToDetails: boolean }
-  | { status: "deleting"; trip: Trip; returnToDetails: boolean; navigatedAway: boolean }
-  | { status: "failed"; trip: Trip; returnToDetails: boolean; navigatedAway: boolean };
+  | { status: "confirming"; trip: Trip }
+  | { status: "deleting"; trip: Trip; navigatedAway: boolean }
+  | { status: "failed"; trip: Trip; navigatedAway: boolean };
 
 export const DELETE_FAILED_MESSAGE = "Die Fahrt konnte nicht gelöscht werden.";
 
 export function useDeleteTrip(
-  onDeleted: (tripId: number, returnToDetails: boolean, navigatedAway: boolean) => void,
+  onDeleted: (tripId: number, navigatedAway: boolean) => void,
 ) {
   const [state, setState] = useState<DeleteState>({ status: "idle" });
   const deleting = useRef(false);
   const navigatedAway = useRef(false);
 
-  function request(trip: Trip, returnToDetails: boolean) {
+  function request(trip: Trip) {
     if (deleting.current) return;
     navigatedAway.current = false;
-    setState({ status: "confirming", trip, returnToDetails });
+    setState({ status: "confirming", trip });
   }
 
   function cancel() {
     if (state.status !== "confirming" && state.status !== "failed") return;
     setState({ status: "idle" });
-    return state.returnToDetails;
   }
 
   function navigateAway() {
@@ -38,22 +37,22 @@ export function useDeleteTrip(
 
   async function confirm() {
     if (deleting.current || (state.status !== "confirming" && state.status !== "failed")) return;
-    const { trip, returnToDetails } = state;
+    const { trip } = state;
     deleting.current = true;
     navigatedAway.current = false;
-    setState({ status: "deleting", trip, returnToDetails, navigatedAway: false });
+    setState({ status: "deleting", trip, navigatedAway: false });
     try {
       await deleteTrip(trip.id);
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 404)) {
-        setState({ status: "failed", trip, returnToDetails, navigatedAway: navigatedAway.current });
+        setState({ status: "failed", trip, navigatedAway: navigatedAway.current });
         deleting.current = false;
         return;
       }
     }
     try {
       setState({ status: "idle" });
-      onDeleted(trip.id, returnToDetails, navigatedAway.current);
+      onDeleted(trip.id, navigatedAway.current);
     } finally {
       deleting.current = false;
     }

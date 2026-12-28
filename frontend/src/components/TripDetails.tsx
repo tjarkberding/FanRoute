@@ -43,6 +43,10 @@ interface TripDetailsProps {
   encounters: Encounter[] | null;
   loading: boolean;
   error: string | null;
+  deleteButton: RefObject<HTMLButtonElement | null>;
+  onDelete: () => void;
+  deleting: boolean;
+  confirmation: ReactNode;
 }
 
 function encounterSummary(encounters: Encounter[]): string {
@@ -51,7 +55,7 @@ function encounterSummary(encounters: Encounter[]): string {
   return `${encounters.length} mögliche ${noun}:`;
 }
 
-export default function TripDetails({ trip, encounters, loading, error }: TripDetailsProps) {
+export default function TripDetails({ trip, encounters, loading, error, deleteButton, onDelete, deleting, confirmation }: TripDetailsProps) {
   if (!trip) {
     return (
       <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-slate-500">
@@ -62,9 +66,16 @@ export default function TripDetails({ trip, encounters, loading, error }: TripDe
 
   return (
     <section>
-      <h2 className="text-xl font-semibold text-slate-900">
-        {trip.origin} → {trip.destination}
-      </h2>
+      <div className="flex items-start justify-between gap-4">
+        <h2 className="text-xl font-semibold text-slate-900">
+          {trip.origin} → {trip.destination}
+        </h2>
+        <button ref={deleteButton} type="button" onClick={onDelete} disabled={deleting}
+          className="shrink-0 text-sm font-medium text-red-700 underline hover:text-red-900 disabled:opacity-50">
+          Fahrt löschen
+        </button>
+      </div>
+      {confirmation}
       {/* Noon UTC is the same day in Germany. */}
       <p className="text-slate-600">{formatDay(`${trip.travel_date}T12:00:00Z`)}</p>
       {error ? (
@@ -91,3 +102,4 @@ export default function TripDetails({ trip, encounters, loading, error }: TripDe
     </section>
   );
 }
+import type { ReactNode, RefObject } from "react";
