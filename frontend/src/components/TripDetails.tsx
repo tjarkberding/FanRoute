@@ -1,3 +1,4 @@
+import type { ReactNode, RefObject } from "react";
 import { formatDay, formatTime } from "../germanTime";
 import { legSignature, stretchStart } from "../legSignature";
 import type { Encounter, Journey, Trip } from "../types";
@@ -44,7 +45,7 @@ interface TripDetailsProps {
   loading: boolean;
   error: string | null;
   deleteButton: RefObject<HTMLButtonElement | null>;
-  onDelete: () => void;
+  onDelete: (trip: Trip) => void;
   deleting: boolean;
   confirmation: ReactNode;
 }
@@ -55,7 +56,16 @@ function encounterSummary(encounters: Encounter[]): string {
   return `${encounters.length} mögliche ${noun}:`;
 }
 
-export default function TripDetails({ trip, encounters, loading, error, deleteButton, onDelete, deleting, confirmation }: TripDetailsProps) {
+export default function TripDetails({
+  trip,
+  encounters,
+  loading,
+  error,
+  deleteButton,
+  onDelete,
+  deleting,
+  confirmation,
+}: TripDetailsProps) {
   if (!trip) {
     return (
       <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-slate-500">
@@ -70,8 +80,13 @@ export default function TripDetails({ trip, encounters, loading, error, deleteBu
         <h2 className="text-xl font-semibold text-slate-900">
           {trip.origin} → {trip.destination}
         </h2>
-        <button ref={deleteButton} type="button" onClick={onDelete} disabled={deleting}
-          className="shrink-0 text-sm font-medium text-red-700 underline hover:text-red-900 disabled:opacity-50">
+        <button
+          ref={deleteButton}
+          type="button"
+          onClick={() => onDelete(trip)}
+          disabled={deleting}
+          className="shrink-0 py-1 text-sm text-slate-600 underline hover:text-slate-900 disabled:opacity-50"
+        >
           Fahrt löschen
         </button>
       </div>
@@ -102,4 +117,3 @@ export default function TripDetails({ trip, encounters, loading, error, deleteBu
     </section>
   );
 }
-import type { ReactNode, RefObject } from "react";

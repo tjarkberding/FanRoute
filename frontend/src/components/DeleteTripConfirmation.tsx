@@ -24,7 +24,7 @@ export default function DeleteTripConfirmation({
   }, [trip.id]);
 
   return (
-    <section className="mb-6 rounded-lg border border-red-200 bg-white p-4">
+    <section className="mt-4 mb-6 rounded-lg border border-red-200 bg-white p-4">
       <h2 ref={heading} tabIndex={-1} className="font-semibold text-slate-900">
         Fahrt {trip.origin} nach {trip.destination} löschen?
       </h2>

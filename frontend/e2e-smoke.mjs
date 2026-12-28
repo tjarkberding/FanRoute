@@ -549,10 +549,10 @@ try {
     deleteFails = false;
     deleteGate = Promise.resolve();
 
-    // A successful phone deletion returns focus to the list.
+    // A successful phone deletion returns focus to the list, even after a double click.
     await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).first().click();
     await deleteButton.click();
-    await page.getByRole("button", { name: "Fahrt löschen", exact: true }).last().click();
+    await page.getByRole("button", { name: "Fahrt löschen", exact: true }).last().dblclick();
     await page.getByRole("button", { name: /Frankfurt → München/ }).first().waitFor();
     assert.equal(await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).count(), 0);
     assert.equal(await list.evaluate((element) => document.activeElement === element), true);
