@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { deleteTrip } from "./api/client";
+import { ApiError, deleteTrip } from "./api/client";
 import type { Trip } from "./types";
 
 export type DeleteState =
@@ -44,10 +44,16 @@ export function useDeleteTrip(
     setState({ status: "deleting", trip, returnToDetails, navigatedAway: false });
     try {
       await deleteTrip(trip.id);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) {
+        setState({ status: "failed", trip, returnToDetails, navigatedAway: navigatedAway.current });
+        deleting.current = false;
+        return;
+      }
+    }
+    try {
       setState({ status: "idle" });
       onDeleted(trip.id, returnToDetails, navigatedAway.current);
-    } catch {
-      setState({ status: "failed", trip, returnToDetails, navigatedAway: navigatedAway.current });
     } finally {
       deleting.current = false;
     }

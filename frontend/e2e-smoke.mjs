@@ -64,6 +64,7 @@ try {
     let saveFails = false;
     let deleteGate = Promise.resolve();
     let deleteFails = false;
+    let deleteMissing = false;
     let nextTripId = 4;
     const deletedTripIds = [];
     const deleteRequests = [];
@@ -85,6 +86,7 @@ try {
       await deleteGate;
       await new Promise((resolve) => setTimeout(resolve, 200));
       if (deleteFails) return route.fulfill({ status: 500 });
+      if (deleteMissing) return route.fulfill({ status: 404 });
       deletedTripIds.push(tripId);
       mockTrips = mockTrips.filter(({ id }) => id !== tripId);
       return route.fulfill({ status: 204 });
@@ -101,6 +103,7 @@ try {
     await page.route("**/api/journeys/search/**", async (route) => {
       const url = new URL(route.request().url());
       const searchedOrigin = url.searchParams.get("origin");
+      await searchGate;
       if (url.searchParams.get("destination") === "Atlantis") {
         return route.fulfill({
           status: 400,
@@ -108,7 +111,6 @@ try {
         });
       }
       if (searchedOrigin === "Frankfurt") {
-        await searchGate;
         return route.fulfill({ json: { journeys: [overnightJourney, upcomingJourney] } });
       }
       if (searchedOrigin === "Atlantis") {
@@ -341,6 +343,7 @@ try {
     assert.equal(await page.getByRole("button", { name: /2026-10-/ }).count(), 3);
     assert.equal(await deletedTripIds.length, 0, "Opening confirmation does not delete");
     await page.getByRole("button", { name: "Abbrechen" }).click();
+    assert.equal(await deleteSecondTrip.evaluate((element) => document.activeElement === element), true);
     assert.equal(await page.getByRole("heading", { name: "Fahrt Frankfurt nach München löschen?" }).count(), 0);
     assert.equal(await page.getByRole("button", { name: /2026-10-/ }).count(), 3);
     assert.equal(await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).first().getAttribute("aria-pressed"), "true");
@@ -349,6 +352,7 @@ try {
     await deleteSecondTrip.click();
     await page.getByRole("button", { name: "Fahrt löschen" }).click();
     await page.getByRole("alert").getByText("Die Fahrt konnte nicht gelöscht werden.").waitFor();
+    assert.equal(await confirmation.evaluate((element) => element.parentElement.contains(document.activeElement)), true);
     assert.equal(await page.getByRole("button", { name: /2026-10-/ }).count(), 3);
     assert.equal(await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).first().getAttribute("aria-pressed"), "true");
     assert.equal(await page.getByText("1 mögliche Begegnung:").isVisible(), true);
@@ -356,6 +360,7 @@ try {
     deleteFails = false;
     await page.getByRole("button", { name: "Fahrt löschen" }).click();
     await page.waitForFunction(() => document.querySelectorAll("button[aria-pressed]").length === 2);
+    assert.equal(await page.getByRole("heading", { name: "Deine Fahrt" }).evaluate((element) => document.activeElement === element), true);
     assert.deepEqual(deletedTripIds, [2]);
     assert.equal(await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).first().getAttribute("aria-pressed"), "true");
     assert.equal(await page.getByText("1 mögliche Begegnung:").isVisible(), true);
@@ -490,6 +495,7 @@ try {
     releaseDelete();
     await page.waitForFunction(() => document.querySelectorAll("button[aria-pressed]").length === 2);
     assert.equal(deleteRequests.length, requestsBeforeDelete + 1);
+    assert.equal(await page.getByRole("button", { name: /Frankfurt → München/ }).first().evaluate((element) => document.activeElement === element), true);
     assert.equal(await page.getByRole("button", { name: /Frankfurt → München/ }).first().getAttribute("aria-pressed"), "true");
     assert.equal(await page.getByText("1 mögliche Begegnung:").isVisible(), true);
 
@@ -503,8 +509,10 @@ try {
     await submit.click();
     await results.waitFor();
     assert.equal(await page.getByRole("heading", { name: "Fahrt Frankfurt nach München löschen?" }).count(), 0);
+    await originInput.focus();
     releaseDelete();
     await alert.getByText("Die Fahrt konnte nicht gelöscht werden.").waitFor();
+    assert.equal(await originInput.evaluate((element) => document.activeElement === element), true);
     assert.equal(await page.getByRole("button", { name: /2026-10-/ }).count(), 2);
     deleteFails = false;
     deleteGate = Promise.resolve();
@@ -531,6 +539,70 @@ try {
     await page.getByRole("button", { name: "Fahrt löschen" }).click();
     await deleteButton("Frankfurt", "München").waitFor();
     assert.equal(await deleteButton("Frankfurt", "Stuttgart").count(), 0);
+
+    // A search finishing while the confirmation is open must not hide a failure.
+    mockTrips = [...trips];
+    await page.reload();
+    await originInput.fill("Leere Suche");
+    await destinationInput.fill("Stuttgart");
+    release = holdSearch();
+    await submit.click();
+    await running.waitFor();
+    await deleteButton("Frankfurt", "Stuttgart").click();
+    deleteFails = true;
+    deleteGate = new Promise((resolve) => { releaseDelete = resolve; });
+    await page.getByRole("button", { name: "Fahrt löschen" }).click();
+    release();
+    await page.getByText("Keine Verbindungen gefunden.").waitFor();
+    releaseDelete();
+    await alert.getByText("Die Fahrt konnte nicht gelöscht werden.").waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Fahrt Frankfurt nach Stuttgart löschen?" }).isVisible(), true);
+    await page.getByRole("button", { name: "Abbrechen" }).click();
+    assert.equal(await deleteButton("Frankfurt", "Stuttgart").evaluate((element) => document.activeElement === element), true);
+    deleteFails = false;
+    deleteGate = Promise.resolve();
+
+    // An error arriving after a failure must not hide the confirmation either.
+    await originInput.fill("Offline");
+    release = holdSearch();
+    await submit.click();
+    await running.waitFor();
+    await deleteButton("Frankfurt", "Stuttgart").click();
+    deleteFails = true;
+    await page.getByRole("button", { name: "Fahrt löschen" }).click();
+    await alert.getByText("Die Fahrt konnte nicht gelöscht werden.").waitFor();
+    release();
+    await alert.getByText("Fahrplandienst nicht erreichbar.").waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Fahrt Frankfurt nach Stuttgart löschen?" }).isVisible(), true);
+    await page.getByRole("button", { name: "Abbrechen" }).click();
+    deleteFails = false;
+
+    // New Journeys arriving behind confirmation are shown on cancellation.
+    await originInput.fill("Frankfurt");
+    release = holdSearch();
+    await submit.click();
+    await running.waitFor();
+    await deleteButton("Frankfurt", "Stuttgart").click();
+    release();
+    await page.locator("h2").filter({ hasText: "Gefundene Verbindungen" }).waitFor({ state: "attached" });
+    await page.getByRole("button", { name: "Abbrechen" }).click();
+    await results.waitFor();
+    assert.equal(await deleteButton("Frankfurt", "Stuttgart").evaluate((element) => document.activeElement === element), true);
+
+    // A missing Trip is removed just like a successful deletion.
+    await page.getByRole("button", { name: "← Deine Fahrten" }).click();
+    await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).first().click();
+    await page.getByText("1 mögliche Begegnung:").waitFor();
+    await page.getByRole("button", { name: "← Deine Fahrten" }).click();
+    deleteMissing = true;
+    await deleteButton("Frankfurt", "Stuttgart").click();
+    await page.getByRole("button", { name: "Fahrt löschen" }).click();
+    await deleteButton("Frankfurt", "München").waitFor();
+    assert.equal(await deleteButton("Frankfurt", "Stuttgart").count(), 0);
+    assert.equal(await alert.getByText("Die Fahrt konnte nicht gelöscht werden.").count(), 0);
+    assert.equal(await page.getByRole("heading", { name: "Deine Fahrt" }).evaluate((element) => document.activeElement === element), true);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    assert.equal(await page.getByText("1 mögliche Begegnung:").count(), 0);
   } else {
     const page = await browser.newPage({ timezoneId: "Europe/Berlin" });
     await page.goto(BASE_URL);

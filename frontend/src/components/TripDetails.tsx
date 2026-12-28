@@ -51,49 +51,43 @@ function encounterSummary(encounters: Encounter[]): string {
   return `${encounters.length} mögliche ${noun}:`;
 }
 
-export default function TripDetails({
-  trip,
-  encounters,
-  loading,
-  error,
-}: TripDetailsProps) {
-  return (
-    <div className="space-y-6">
-      {trip ? (
-        <section>
-          <h2 className="text-xl font-semibold text-slate-900">
-            {trip.origin} → {trip.destination}
-          </h2>
-          {/* Noon UTC is the same day in Germany. */}
-          <p className="text-slate-600">{formatDay(`${trip.travel_date}T12:00:00Z`)}</p>
-          {error ? (
-            <p role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-red-800">
-              Fehler beim Laden: {error}
-            </p>
-          ) : (
-            <p role="status" className="mt-4 text-sm text-slate-700">
-              {loading && "Suche Begegnungen…"}
-              {encounters && encounterSummary(encounters)}
-            </p>
-          )}
-          {trip.journeys.length === 0 && (
-            <p className="mt-4 text-slate-600">Zu dieser Fahrt ist keine Verbindung gespeichert.</p>
-          )}
-          {trip.journeys.map((journey, index) => (
-            <div key={journey.id} className="mt-4">
-              {trip.journeys.length > 1 && (
-                <h3 className="mb-2 text-sm font-medium text-slate-600">Reiseoption {index + 1}</h3>
-              )}
-              <Timetable journey={journey} encounters={encounters ?? []} />
-            </div>
-          ))}
-        </section>
-      ) : (
-        <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-slate-500">
-          Wähle eine Fahrt aus, um mögliche Begegnungen zu sehen.
-        </div>
-      )}
+export default function TripDetails({ trip, encounters, loading, error }: TripDetailsProps) {
+  if (!trip) {
+    return (
+      <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-slate-500">
+        Wähle eine Fahrt aus, um mögliche Begegnungen zu sehen.
+      </div>
+    );
+  }
 
-    </div>
+  return (
+    <section>
+      <h2 className="text-xl font-semibold text-slate-900">
+        {trip.origin} → {trip.destination}
+      </h2>
+      {/* Noon UTC is the same day in Germany. */}
+      <p className="text-slate-600">{formatDay(`${trip.travel_date}T12:00:00Z`)}</p>
+      {error ? (
+        <p role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-red-800">
+          Fehler beim Laden: {error}
+        </p>
+      ) : (
+        <p role="status" className="mt-4 text-sm text-slate-700">
+          {loading && "Suche Begegnungen…"}
+          {encounters && encounterSummary(encounters)}
+        </p>
+      )}
+      {trip.journeys.length === 0 && (
+        <p className="mt-4 text-slate-600">Zu dieser Fahrt ist keine Verbindung gespeichert.</p>
+      )}
+      {trip.journeys.map((journey, index) => (
+        <div key={journey.id} className="mt-4">
+          {trip.journeys.length > 1 && (
+            <h3 className="mb-2 text-sm font-medium text-slate-600">Reiseoption {index + 1}</h3>
+          )}
+          <Timetable journey={journey} encounters={encounters ?? []} />
+        </div>
+      ))}
+    </section>
   );
 }

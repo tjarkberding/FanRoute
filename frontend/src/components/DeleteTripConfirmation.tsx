@@ -47,7 +47,10 @@ export default function DeleteTripConfirmation({
         </button>
         <button
           type="button"
-          onClick={onConfirm}
+          onClick={() => {
+            heading.current?.focus();
+            onConfirm();
+          }}
           disabled={deleting}
           className="rounded-md bg-red-700 px-3 py-2 font-medium text-white hover:bg-red-800 disabled:opacity-50"
         >

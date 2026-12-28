@@ -6,7 +6,7 @@ interface TripSelectorProps {
   error: string | null;
   selectedTripId: number | null;
   onSelect: (tripId: number) => void;
-  onDelete: (tripId: number) => void;
+  onDelete: (tripId: number, button: HTMLButtonElement) => void;
   deleting: boolean;
 }
 
@@ -48,7 +48,7 @@ export default function TripSelector({
   return (
     <div className="space-y-3">
       {errorMessage}
-      <h2 className="text-lg font-semibold text-slate-800">Deine Fahrt</h2>
+      <h2 tabIndex={-1} className="text-lg font-semibold text-slate-800">Deine Fahrt</h2>
       <div className="grid gap-3">
         {trips.map((trip) => {
           const isSelected = selectedTripId === trip.id;
@@ -81,7 +81,7 @@ export default function TripSelector({
               <button
                 type="button"
                 aria-label={`Fahrt ${trip.origin} nach ${trip.destination} löschen`}
-                onClick={() => onDelete(trip.id)}
+                onClick={(event) => onDelete(trip.id, event.currentTarget)}
                 disabled={deleting}
                 className="shrink-0 border-l border-slate-200 px-3 font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
               >
