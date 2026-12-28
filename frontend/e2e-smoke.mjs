@@ -470,7 +470,11 @@ try {
     await deleteButton.click();
     await originInput.fill("Frankfurt");
     await destinationInput.fill("Stuttgart");
+    release = holdSearch();
     await submit.click();
+    await running.waitFor();
+    assert.equal(await page.getByRole("button", { name: "Fahrt löschen" }).count(), 0);
+    release();
     await results.waitFor();
     assert.equal(await page.getByRole("button", { name: "Fahrt löschen" }).count(), 0);
 
