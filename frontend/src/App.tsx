@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { getEncounters, getUserTrips } from "./api/client";
+import DeleteTripConfirmation from "./components/DeleteTripConfirmation";
 import JourneyResults from "./components/JourneyResults";
 import JourneySearch from "./components/JourneySearch";
 import TripDetails from "./components/TripDetails";
 import TripSelector from "./components/TripSelector";
 import type { Encounter, Trip } from "./types";
+import { DELETE_FAILED_MESSAGE, useDeleteTrip } from "./useDeleteTrip";
 import { useJourneySearch } from "./useJourneySearch";
 import { SAVE_FAILED_MESSAGE, useSaveTrip } from "./useSaveTrip";
 
@@ -19,10 +22,25 @@ function App() {
   // Phones show either the Trip list or the details; wider screens show both.
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [searchUnfolded, setSearchUnfolded] = useState(false);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const confirmationArea = useRef<HTMLDivElement>(null);
+  const listArea = useRef<HTMLDivElement>(null);
   const search = useJourneySearch(showDetails);
   const saving = useSaveTrip((trip, navigatedAway) => {
     setTrips((current) => [trip, ...current.filter(({ id }) => id !== trip.id)]);
     if (!navigatedAway) void selectTrip(trip.id);
+  });
+  const deleting = useDeleteTrip((tripId, navigatedAway) => {
+    // A second click on the disabled button drops the focus to the body.
+    const focused = document.activeElement;
+    const mayMoveFocus = focused === document.body || confirmationArea.current?.contains(focused);
+    // Phones hide the list until this is rendered, and hidden elements cannot be focused.
+    flushSync(() => {
+      setTrips((current) => current.filter(({ id }) => id !== tripId));
+      setSelectedTripId((current) => (current === tripId ? null : current));
+      if (!navigatedAway) showDetails(false);
+    });
+    if (!navigatedAway && mayMoveFocus) listArea.current?.focus();
   });
   // Only the response for the Trip selected last may be shown.
   const encounterRequest = useRef(0);
@@ -30,6 +48,11 @@ function App() {
   function showDetails(open: boolean) {
     setDetailsOpen(open);
     setSearchUnfolded(false);
+  }
+
+  function navigateAway() {
+    saving.navigateAway();
+    deleting.navigateAway();
   }
 
   useEffect(() => {
@@ -49,7 +72,7 @@ function App() {
   }, []);
 
   async function selectTrip(tripId: number) {
-    saving.navigateAway();
+    navigateAway();
     const request = ++encounterRequest.current;
     search.cancel();
     setSelectedTripId(tripId);
@@ -71,7 +94,17 @@ function App() {
     }
   }
 
+  function cancelDeleteTrip() {
+    deleting.cancel();
+    deleteButton.current?.focus();
+  }
+
   const showsTrip = search.state.status !== "loading" && search.state.status !== "found";
+  const confirmation = deleting.state.status === "confirming" ||
+    ((deleting.state.status === "deleting" || deleting.state.status === "failed") &&
+      !deleting.state.navigatedAway)
+    ? deleting.state
+    : null;
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -91,7 +124,7 @@ function App() {
           onFormChange={search.setForm}
           state={search.state}
           onSubmit={() => {
-            saving.navigateAway();
+            navigateAway();
             search.submit();
           }}
           foldable={detailsOpen}
@@ -103,8 +136,13 @@ function App() {
             {SAVE_FAILED_MESSAGE}
           </p>
         )}
+        {deleting.state.status === "failed" && deleting.state.navigatedAway && (
+          <p role="alert" className="mt-3 rounded-md bg-red-50 p-3 text-sm text-red-800">
+            {DELETE_FAILED_MESSAGE}
+          </p>
+        )}
         <div className="mt-8 grid gap-8 md:grid-cols-3">
-          <div className={`md:col-span-1 md:block ${detailsOpen ? "hidden" : ""}`}>
+          <div ref={listArea} tabIndex={-1} aria-label="Deine Fahrt" className={`md:col-span-1 md:block ${detailsOpen ? "hidden" : ""}`}>
             <TripSelector
               trips={trips}
               loading={tripsLoading}
@@ -118,7 +156,7 @@ function App() {
             <button
               type="button"
               onClick={() => {
-                saving.navigateAway();
+                navigateAway();
                 showDetails(false);
               }}
               className="mb-4 font-medium text-indigo-700 md:hidden"
@@ -129,7 +167,7 @@ function App() {
               <JourneyResults
                 journeys={search.state.journeys}
                 onSearchFromNow={() => {
-                  saving.navigateAway();
+                  navigateAway();
                   search.searchFromNow();
                 }}
                 saveState={saving.state}
@@ -144,6 +182,20 @@ function App() {
                 loading={encountersLoading}
                 error={encountersError}
                 trip={trips.find((trip) => trip.id === selectedTripId) ?? null}
+                deleteButton={deleteButton}
+                onDelete={deleting.request}
+                deleting={deleting.state.status === "deleting"}
+                confirmation={confirmation && (
+                  <div ref={confirmationArea}>
+                    <DeleteTripConfirmation
+                      trip={confirmation.trip}
+                      deleting={confirmation.status === "deleting"}
+                      failed={confirmation.status === "failed"}
+                      onConfirm={() => void deleting.confirm()}
+                      onCancel={cancelDeleteTrip}
+                    />
+                  </div>
+                )}
               />
             )}
           </div>
