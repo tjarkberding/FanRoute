@@ -1,6 +1,6 @@
 import { useState, type ReactNode, type RefObject } from "react";
 import { formatDay, formatTime } from "../germanTime";
-import { legStops, sharedLegs } from "../legSignature";
+import { legStops, sharedLegs } from "../sharedStretch";
 import type { Encounter, Journey, Trip } from "../types";
 import EncounterDetails, { type EncounterGroup } from "./EncounterDetails";
 

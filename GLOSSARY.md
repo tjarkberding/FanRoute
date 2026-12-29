@@ -12,6 +12,9 @@ _Avoid_: Route, connection
 A single ride on one vehicle (train, tram or bus) between two stops, as part of a **Journey**. Walking between stops is not a Leg.
 _Avoid_: Segment
 
+**Intermediate stop**:
+A scheduled stop between a Leg's origin and destination.
+
 **Trip**:
 A plan to travel between two places on one date, holding one or more **Journey options**. It belongs either to the user or to a **Fan group**. A user's Trip holds exactly one Journey option, the one they chose; a Fan group's Trip can hold several, because it is unknown which one the group will ride.
 

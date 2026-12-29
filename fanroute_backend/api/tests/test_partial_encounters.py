@@ -130,6 +130,39 @@ class PartialEncounterTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["encounters"], [])
 
+    def test_same_stretch_with_mixed_stop_data_has_one_encounter_and_coverage(self):
+        user_leg = self.leg_data(0, 3)
+        user_leg.pop("intermediateStops")
+        self.user.journeys.add(self.journey(user_leg))
+
+        loaded = self.leg_data(0, 3)
+        legacy = self.leg_data(0, 3)
+        legacy.pop("intermediateStops")
+        first_transfer = leg(
+            self.places[3], self.places[0], self.timestamp("13:15"),
+            self.timestamp("14:15"), train="ICE 456",
+        )
+        second_transfer = leg(
+            self.places[3], self.places[0], self.timestamp("13:15"),
+            self.timestamp("14:15"), train="ICE 789",
+        )
+        self.fans.journeys.add(
+            self.journey(loaded, first_transfer),
+            self.journey(legacy, second_transfer),
+        )
+
+        response = self.client.get(f"/api/trips/{self.user.id}/encounters/")
+
+        self.assertEqual(response.status_code, 200)
+        encounters = response.json()["encounters"]
+        self.assertEqual(len(encounters), 1)
+        self.assertEqual(encounters[0]["coverage"], {"included": 2, "total": 2})
+        self.assertEqual(
+            (encounters[0]["legs"][0]["origin"]["name"],
+             encounters[0]["legs"][-1]["destination"]["name"]),
+            ("Frankfurt", "München"),
+        )
+
     def test_shared_stretch_continues_across_train_change(self):
         user = self.journey(self.leg_data(0, 2), self.leg_data(2, 3, "ICE 456"))
         fans = self.journey(self.leg_data(1, 2), self.leg_data(2, 3, "ICE 456"))

@@ -1,11 +1,10 @@
 from datetime import datetime, timedelta, timezone
 
-from django.apps import apps
 from django.test import TestCase
 
 from encounters.services.encounter_finder import find_encounter_stretches, find_encounters_for_trip
 from football.models import Match, Team
-from transport.models import Journey, Leg, Station, Trip
+from transport.models import Journey, Leg, LegStop, Station, Trip
 
 
 class PartialStretchTests(TestCase):
@@ -40,10 +39,9 @@ class PartialStretchTests(TestCase):
             train_type="RE", train_number=train, stops_loaded=loaded,
         )
         if loaded:
-            stop_model = apps.get_model("transport", "LegStop")
             for sequence, index in enumerate(range(start + 1, end)):
                 time = self.start + timedelta(minutes=10 * index)
-                stop_model.objects.create(
+                LegStop.objects.create(
                     leg=leg, station=self.stations[index], sequence=sequence,
                     arrival_time=time, departure_time=time,
                 )
@@ -107,9 +105,44 @@ class PartialStretchTests(TestCase):
         second, _ = self.journey(1, 4, train="")
         self.assertEqual(find_encounter_stretches(first, second), [])
         same_bounds, _ = self.journey(0, 3, train="")
-        self.assertEqual(find_encounter_stretches(first, same_bounds), [])
+        self.assertEqual(len(find_encounter_stretches(first, same_bounds)), 1)
         legacy, _ = self.journey(0, 3, loaded=False, train="")
         self.assertEqual(len(find_encounter_stretches(first, legacy)), 1)
+
+    def test_identical_leg_with_missing_stop_arrival_keeps_whole_stretch(self):
+        first, first_leg = self.journey(0, 3)
+        second, second_leg = self.journey(0, 3)
+        for leg in (first_leg, second_leg):
+            stop = leg.stops.get(station=self.stations[1])
+            stop.arrival_time = None
+            stop.save()
+
+        stretches = find_encounter_stretches(first, second)
+
+        self.assertEqual(len(stretches), 1)
+        self.assertEqual(
+            (stretches[0][0][0].origin, stretches[0][0][0].destination),
+            (self.stations[0], self.stations[3]),
+        )
+
+    def test_identical_leg_with_repeated_consecutive_station_keeps_whole_stretch(self):
+        first, first_leg = self.journey(0, 3)
+        second, _ = self.journey(0, 3)
+        repeated = first_leg.stops.get(station=self.stations[1])
+        repeated.station = self.stations[0]
+        repeated.save()
+        second_leg = second.legs.get()
+        repeated = second_leg.stops.get(station=self.stations[1])
+        repeated.station = self.stations[0]
+        repeated.save()
+
+        stretches = find_encounter_stretches(first, second)
+
+        self.assertEqual(len(stretches), 1)
+        self.assertEqual(
+            (stretches[0][0][0].origin, stretches[0][0][0].destination),
+            (self.stations[0], self.stations[3]),
+        )
 
     def test_legacy_exact_option_does_not_claim_unverified_partial_coverage(self):
         user, _ = self.journey(0, 4)

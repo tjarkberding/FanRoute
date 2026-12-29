@@ -10,6 +10,7 @@ from transport.services.railway import (
     BERLIN_TIME, MalformedTransitousResponse, RailwayService, UnknownPlacesError,
 )
 from api.serializers.transport import JourneySerializer
+from api.prefetch import JOURNEY_DETAIL_PREFETCHES
 
 
 class JourneySearchView(APIView):
@@ -94,9 +95,6 @@ class JourneySearchView(APIView):
                 status=status.HTTP_502_BAD_GATEWAY,
             )
 
-        prefetch_related_objects(
-            journeys, "origin", "destination", "legs__origin", "legs__destination",
-            "legs__stops__station",
-        )
+        prefetch_related_objects(journeys, *JOURNEY_DETAIL_PREFETCHES)
         serializer = JourneySerializer(journeys, many=True)
         return Response({"journeys": serializer.data})

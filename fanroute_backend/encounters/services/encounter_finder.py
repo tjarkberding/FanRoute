@@ -16,6 +16,34 @@ class _Point:
     stop: LegStop | None = None
 
 
+@dataclass(frozen=True)
+class _LegPart:
+    start_a: int
+    end_a: int
+    start_b: int
+    end_b: int
+    leg_a: Leg
+    leg_b: Leg
+
+
+def _copy_leg(
+    leg: Leg,
+    *,
+    stops: list[LegStop] | None = None,
+    points: tuple[_Point, ...] | None = None,
+) -> Leg:
+    duplicate = copy(leg)
+    duplicate._state = copy(leg._state)
+    duplicate._state.fields_cache = leg._state.fields_cache.copy()
+    prefetched_cache = getattr(leg, "_prefetched_objects_cache", {}).copy()
+    if stops is not None:
+        prefetched_cache["stops"] = stops
+    duplicate._prefetched_objects_cache = prefetched_cache  # type: ignore[attr-defined]
+    if points is not None:
+        duplicate._encounter_points = points  # type: ignore[attr-defined]
+    return duplicate
+
+
 def _points(leg: Leg) -> tuple[_Point, ...]:
     cached = getattr(leg, "_encounter_points", None)
     if cached is not None:
@@ -31,20 +59,18 @@ def _points(leg: Leg) -> tuple[_Point, ...]:
 def _clip(leg: Leg, points: tuple[_Point, ...], start: int, end: int) -> Leg:
     if start == 0 and end == len(points) - 1:
         return leg
-    clipped = copy(leg)
-    clipped._state = copy(leg._state)
-    clipped._state.fields_cache = leg._state.fields_cache.copy()
+    shared_points = points[start : end + 1]
+    clipped = _copy_leg(
+        leg,
+        stops=[point.stop for point in shared_points[1:-1] if point.stop is not None],
+        points=shared_points,
+    )
     clipped.origin = points[start].station
     clipped.destination = points[end].station
     departure, arrival = points[start].departure, points[end].arrival
     assert departure is not None and arrival is not None
     clipped.departure_time = departure
     clipped.arrival_time = arrival
-    clipped._encounter_points = points[start : end + 1]  # type: ignore[attr-defined]
-    clipped._prefetched_objects_cache = {  # type: ignore[attr-defined]
-        **getattr(leg, "_prefetched_objects_cache", {}),
-        "stops": [point.stop for point in points[start + 1 : end] if point.stop is not None],
-    }
     return clipped
 
 
@@ -56,7 +82,7 @@ def _edge(points: tuple[_Point, ...], index: int) -> tuple | None:
     return (first.station.pk, last.station.pk, first.departure, last.arrival)
 
 
-def _parts(a: Leg, b: Leg) -> list[tuple[int, int, int, int, Leg, Leg]]:
+def _parts(a: Leg, b: Leg) -> list[_LegPart]:
     """Find maximal matching consecutive stop intervals in one pair of Legs."""
     if (a.train_type, a.train_number) != (b.train_type, b.train_number):
         return []
@@ -64,8 +90,17 @@ def _parts(a: Leg, b: Leg) -> list[tuple[int, int, int, int, Leg, Leg]]:
     # Missing stop data supports only the historical exact Leg match.
     if not a.stops_loaded or not b.stops_loaded:
         if a.matches(b) and a.origin_id != a.destination_id:
-            return [(0, len(pa) - 1, 0, len(pb) - 1, a, b)]
+            return [_LegPart(0, len(pa) - 1, 0, len(pb) - 1, a, b)]
         return []
+    same_stop_path = tuple(
+        (point.station.pk, point.arrival, point.departure)
+        for point in pa
+    ) == tuple(
+        (point.station.pk, point.arrival, point.departure)
+        for point in pb
+    )
+    if a.matches(b) and same_stop_path and a.origin_id != a.destination_id:
+        return [_LegPart(0, len(pa) - 1, 0, len(pb) - 1, a, b)]
     if not a.train_number:
         return []
     result = []
@@ -82,8 +117,12 @@ def _parts(a: Leg, b: Leg) -> list[tuple[int, int, int, int, Leg, Leg]]:
                 if edge is None or edge != _edge(pb, j + length):
                     break
                 length += 1
-            result.append((i, i + length, j, j + length,
-                           _clip(a, pa, i, i + length), _clip(b, pb, j, j + length)))
+            result.append(
+                _LegPart(
+                    i, i + length, j, j + length,
+                    _clip(a, pa, i, i + length), _clip(b, pb, j, j + length),
+                )
+            )
     return result
 
 
@@ -96,11 +135,14 @@ def _stretches(legs_a: list[Leg], legs_b: list[Leg]) -> list[list[tuple[Leg, Leg
     result = []
 
     def extend(i, j, part, prefix):
-        start_a, end_a, start_b, end_b, a, b = part
-        stretch = [*prefix, (a, b)]
+        stretch = [*prefix, (part.leg_a, part.leg_b)]
         successors = []
-        if end_a == len(_points(legs_a[i])) - 1 and end_b == len(_points(legs_b[j])) - 1:
-            successors = [p for p in parts.get((i + 1, j + 1), []) if p[0] == 0 and p[2] == 0]
+        if (part.end_a == len(_points(legs_a[i])) - 1
+                and part.end_b == len(_points(legs_b[j])) - 1):
+            successors = [
+                candidate for candidate in parts.get((i + 1, j + 1), [])
+                if candidate.start_a == 0 and candidate.start_b == 0
+            ]
         if successors:
             for successor in successors:
                 extend(i + 1, j + 1, successor, stretch)
@@ -109,10 +151,13 @@ def _stretches(legs_a: list[Leg], legs_b: list[Leg]) -> list[list[tuple[Leg, Leg
 
     for (i, j), entries in parts.items():
         for part in entries:
-            if part[0] == 0 and part[2] == 0 and i and j:
+            if part.start_a == 0 and part.start_b == 0 and i and j:
                 predecessors = parts.get((i - 1, j - 1), [])
-                if any(p[1] == len(_points(legs_a[i - 1])) - 1
-                       and p[3] == len(_points(legs_b[j - 1])) - 1 for p in predecessors):
+                if any(
+                    previous.end_a == len(_points(legs_a[i - 1])) - 1
+                    and previous.end_b == len(_points(legs_b[j - 1])) - 1
+                    for previous in predecessors
+                ):
                     continue
             extend(i, j, part, [])
     return result
@@ -142,12 +187,20 @@ def find_encounter_stretches(
 
 
 def _leg_key(leg: Leg) -> tuple:
-    points = _points(leg)
-    return (leg.identity, tuple((p.station.pk, p.arrival, p.departure) for p in points[1:-1]))
+    return leg.identity
 
 
 def _stretch_key(legs: list[Leg]) -> tuple:
     return tuple(_leg_key(leg) for leg in legs)
+
+
+def _leg_stop_quality(leg: Leg) -> tuple[int, int]:
+    return (int(leg.stops_loaded), len(_points(leg)) - 2)
+
+
+def _stretch_stop_quality(legs: list[Leg]) -> tuple[int, int]:
+    quality = [_leg_stop_quality(leg) for leg in legs]
+    return sum(item[0] for item in quality), sum(item[1] for item in quality)
 
 
 def _distinct_options(trip: Trip) -> list[tuple[Journey, list[Leg], tuple]]:
@@ -165,22 +218,22 @@ def _distinct_options(trip: Trip) -> list[tuple[Journey, list[Leg], tuple]]:
         _, representative, _ = options[seen[signature]]
         for index, (original, duplicate) in enumerate(zip(representative, legs, strict=True)):
             if not original.stops_loaded and duplicate.stops_loaded:
-                # The first Journey remains the representative; another copy of
-                # the exact same Leg can fill in stop evidence it did not retain.
-                enriched = copy(original)
+                enriched = _copy_leg(
+                    original,
+                    stops=list(duplicate.stops.all()),
+                    points=_points(duplicate),
+                )
                 enriched.stops_loaded = True
-                enriched._encounter_points = _points(duplicate)  # type: ignore[attr-defined]
-                enriched._prefetched_objects_cache = {  # type: ignore[attr-defined]
-                    **getattr(original, "_prefetched_objects_cache", {}),
-                    "stops": list(duplicate.stops.all()),
-                }
                 representative[index] = enriched
     return options
 
 
 def _representative(pairs: list[tuple[Leg, Leg]]) -> list[Leg]:
-    # Exact legacy matches can borrow the known stop path from the other side.
-    return [b if not a.stops_loaded and b.stops_loaded else a for a, b in pairs]
+    # Exact legacy matches can borrow the most complete known stop path.
+    return [
+        b if _leg_stop_quality(b) > _leg_stop_quality(a) else a
+        for a, b in pairs
+    ]
 
 
 def _matching_legs(option: list[Leg], stretch: list[Leg]) -> list[Leg] | None:
@@ -194,15 +247,23 @@ def _matching_legs(option: list[Leg], stretch: list[Leg]) -> list[Leg] | None:
     return None
 
 
-def _add_stretch(stretches: dict, pending: list, legs: list[Leg]) -> None:
+def _add_stretch(stretches: dict, pending: list[list[Leg]], legs: list[Leg]) -> None:
     key = _stretch_key(legs)
-    if key not in stretches:
+    existing = stretches.get(key)
+    # The same endpoints/times identify one stretch; retain stop evidence for intersections.
+    if existing is None or _stretch_stop_quality(legs) > _stretch_stop_quality(existing):
         stretches[key] = legs
         pending.append(legs)
 
 
 def find_encounters_for_trip(trip_id: int) -> list[dict]:
-    """Calculate Encounters and option coverage without persisting results."""
+    """Calculate Encounters and option coverage without persisting results.
+
+    Compare with Fan group Trips dated from one day before to one day after the Trip.
+    Identical Journey options use the lowest-id Journey as representative, enriched
+    with stop data from a duplicate when available. Include nonempty intersections
+    of maximal shared stretches so each Coverage combination is visible.
+    """
     journeys = Journey.objects.order_by("pk").prefetch_related(
         Prefetch("legs", queryset=_leg_queryset())
     )

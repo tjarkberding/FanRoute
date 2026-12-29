@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { formatTime } from "../germanTime";
-import { legStops, sharedLegs } from "../legSignature";
+import { legStops, sharedLegs } from "../sharedStretch";
 import type { Encounter, FanOption } from "../types";
 
 export interface EncounterGroup {
