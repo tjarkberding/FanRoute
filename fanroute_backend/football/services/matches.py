@@ -37,11 +37,7 @@ class FootballService:
             })
         return matches
 
-    def get_next_matchday(
-        self, now: datetime, league: str, season_matches: list[dict] | None = None
-    ) -> list[dict]:
-        if season_matches is None:
-            season_matches = self.get_season_matches(now.astimezone(BERLIN_TIME).date(), league)
+    def get_next_matchday(self, now: datetime, season_matches: list[dict]) -> list[dict]:
         future = [
             match for match in season_matches
             if match["kickoff"] > now and match["group"] is not None

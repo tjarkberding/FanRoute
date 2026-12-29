@@ -27,7 +27,7 @@ class Command(BaseCommand):
         except requests.RequestException as exc:
             raise CommandError(f"OpenLigaDB request failed: {exc}") from exc
 
-        matches = service.get_next_matchday(now, settings.FAN_TRIPS_LEAGUE, season)
+        matches = service.get_next_matchday(now, season)
         reconcile_postponed_matches(season, {match["id"] for match in matches}, now)
         counts = Counter(updated=0, reused=0, skipped=0, failed=0)
         if not matches:

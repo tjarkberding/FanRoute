@@ -4,7 +4,7 @@ from unittest.mock import patch
 from django.test import TestCase
 
 from transport.models import Journey, Leg, Trip
-from transport.services.railway import RailwayService
+from transport.services.railway import MalformedTransitousResponse, RailwayService
 from transport.tests.fake_transitous import (
     FRANKFURT_TIEF, FakeTransitous, itinerary,
 )
@@ -35,6 +35,32 @@ class JourneyCacheTestCase(TestCase):
         self.assertEqual([j.origin.stop_id for j in first], ["de:06412:7010"] * 3)
         self.assertEqual([j.pk for j in second], [j.pk for j in first])
         self.assertEqual(len(api.params_for("/v6/plan")), 1)
+
+    def test_journey_place_with_only_parent_id_is_saved(self):
+        api = FakeTransitous([itinerary(
+            origin={"parentId": "de:06412:10", "name": "Frankfurt"},
+            destination={"parentId": "de:09162:100", "name": "München"},
+        )])
+        journey = self.search(api)[0]
+        self.assertEqual(journey.origin.stop_id, "de:06412:10")
+        self.assertEqual(journey.destination.stop_id, "de:09162:100")
+
+    def test_journey_place_without_name_is_saved_as_unknown(self):
+        api = FakeTransitous([itinerary(origin={"parentId": "de:06412:10"})])
+        self.assertEqual(self.search(api)[0].origin.name, "Unknown")
+
+    def test_journey_place_without_station_id_is_rejected(self):
+        for origin in ({"name": "Frankfurt"}, {"stopId": "", "parentId": ""}):
+            with self.subTest(origin=origin):
+                with self.assertRaises(MalformedTransitousResponse):
+                    self.search(FakeTransitous([itinerary(origin=origin)]))
+
+    def test_journey_place_with_non_string_name_is_rejected(self):
+        for name in (None, 42, []):
+            with self.subTest(name=name):
+                api = FakeTransitous([itinerary(origin={"parentId": "de:06412:10", "name": name})])
+                with self.assertRaises(MalformedTransitousResponse):
+                    self.search(api)
 
     def test_cache_does_not_answer_for_other_cities(self):
         api = FakeTransitous(three_itineraries())

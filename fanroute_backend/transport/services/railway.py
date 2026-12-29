@@ -49,10 +49,16 @@ def _validate_itineraries(response: Any) -> list[dict]:
                 continue
             for key in ("from", "to"):
                 place = leg.get(key)
-                if not isinstance(place, dict) or not isinstance(place.get("stopId"), str):
+                if not isinstance(place, dict):
                     raise MalformedTransitousResponse(f"Invalid leg {key}")
+                if "stopId" in place and not isinstance(place["stopId"], str):
+                    raise MalformedTransitousResponse(f"Invalid leg {key} stopId")
                 if place.get("parentId") is not None and not isinstance(place["parentId"], str):
                     raise MalformedTransitousResponse(f"Invalid leg {key} parentId")
+                if not (place.get("stopId") or place.get("parentId")):
+                    raise MalformedTransitousResponse(f"Invalid leg {key} station id")
+                if "name" in place and not isinstance(place["name"], str):
+                    raise MalformedTransitousResponse(f"Invalid leg {key} name")
                 for coord in ("lat", "lon"):
                     if coord in place and not isinstance(place[coord], (int, float)):
                         raise MalformedTransitousResponse(f"Invalid leg {key} {coord}")
@@ -260,7 +266,7 @@ class RailwayService:
                 not isinstance(match, dict)
                 or not isinstance(match.get("name"), str)
                 or not isinstance(match.get("id"), str)
-                or not isinstance(match.get("country"), str)
+                or ("country" in match and not isinstance(match["country"], str))
                 or not isinstance(match.get("importance", 0), (int, float))
                 or not isinstance(match.get("areas", []), list)
                 or any(not isinstance(area, dict) for area in match.get("areas", []))

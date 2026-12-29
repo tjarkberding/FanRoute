@@ -19,6 +19,12 @@ class MainStationTestCase(TestCase):
         self.assertEqual(station.geocode_id, FRANKFURT_HBF["id"])
         self.assertEqual(station.name, "Frankfurt (M) Hbf")
 
+    def test_geocode_ignores_extra_match_without_country(self):
+        unknown = geocode_match("unknown", "Frankfurt Hbf", "Frankfurt am Main", 1)
+        del unknown["country"]
+        geocode = {**GEOCODE, "Frankfurt am Main": [unknown, FRANKFURT_HBF]}
+        self.assertEqual(self.find("Frankfurt am Main", geocode).geocode_id, FRANKFURT_HBF["id"])
+
     def test_lookup_asks_for_german_named_rail_stations(self):
         self.find("München")
         self.assertEqual(self.api.params_for("/v1/geocode"), [{

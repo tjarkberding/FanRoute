@@ -261,6 +261,31 @@ class UpdateFanTripsTests(TransactionTestCase):
         self.assertIsNone(trip.searched_at)
         self.assertEqual(set(trip.journeys.values_list("pk", flat=True)), old_ids)
 
+    def test_null_station_name_fails_one_trip_and_later_matches_continue(self):
+        matches = [match_data(i, "2027-01-06T20:30:00", 16) for i in range(1, 4)]
+        valid = itinerary(start="2027-01-06T12:00:00Z", end="2027-01-06T17:00:00Z")
+        self.run_update(matches, FakeTransitous([valid]))
+        trip = Trip.objects.get(match__external_id=1, direction=Trip.Direction.OUTBOUND)
+        old_ids = set(trip.journeys.values_list("pk", flat=True))
+        bad = itinerary()
+        bad["legs"][0]["from"] = {"stopId": "new-invalid-station", "name": None}
+
+        class BadFirstPlan(FakeTransitous):
+            def __call__(self, url, params=None, **kwargs):
+                result = super().__call__(url, params=params, **kwargs)
+                if url.endswith("/v6/plan") and len(self.params_for("/v6/plan")) == 1:
+                    result.json.return_value = {"itineraries": [bad]}
+                return result
+
+        transitous = BadFirstPlan()
+        output, _, _ = self.run_update(matches, transitous, force=True)
+        self.assertIn("failed: 1", output)
+        self.assertIn("updated: 5", output)
+        self.assertEqual(len(transitous.params_for("/v6/plan")), 6)
+        trip.refresh_from_db()
+        self.assertIsNone(trip.searched_at)
+        self.assertEqual(set(trip.journeys.values_list("pk", flat=True)), old_ids)
+
     def test_missing_itineraries_preserves_options_and_retries(self):
         matches = [match_data(2, "2027-01-06T20:30:00", 16)]
         self.run_update(matches, FakeTransitous([itinerary(
