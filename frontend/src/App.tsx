@@ -11,7 +11,8 @@ import { DELETE_FAILED_MESSAGE, useDeleteTrip } from "./useDeleteTrip";
 import { useJourneySearch } from "./useJourneySearch";
 import { SAVE_FAILED_MESSAGE, useSaveTrip } from "./useSaveTrip";
 
-function App() {
+// PROTOTYPE (#40): `Details` lets the prototype swap the Trip details.
+function App({ Details = TripDetails }: { Details?: typeof TripDetails }) {
   const [trips, setTrips] = useState<Trip[]>([]);
   const [tripsLoading, setTripsLoading] = useState(true);
   const [tripsError, setTripsError] = useState<string | null>(null);
@@ -176,7 +177,7 @@ function App() {
               />
             )}
             {showsTrip && (
-              <TripDetails
+              <Details
                 key={selectedTripId}
                 encounters={encounters}
                 loading={encountersLoading}
