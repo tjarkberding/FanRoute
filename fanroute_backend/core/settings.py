@@ -44,7 +44,7 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
-    "encounters",
+    "encounters",  # Must precede staticfiles to override its runserver command.
     "django.contrib.staticfiles",
     "rest_framework",
     "transport",

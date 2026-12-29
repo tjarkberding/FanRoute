@@ -1,6 +1,8 @@
+import logging
 import os
 import subprocess
 import sys
+from contextlib import contextmanager
 from threading import Event, current_thread
 from unittest.mock import patch
 
@@ -10,38 +12,35 @@ from django.test import SimpleTestCase, override_settings
 
 @override_settings(FAN_TRIPS_UPDATE_ON_START=True)
 class RunserverRefreshTests(SimpleTestCase):
-    def test_server_start_updates_fan_trips(self):
-        updated = Event()
+    @contextmanager
+    def server_patches(self, run_main="false", **run_options):
         with (
-            patch.dict(os.environ, {"RUN_MAIN": "false"}),
-            patch("django.contrib.staticfiles.management.commands.runserver.Command.run"),
+            patch.dict(os.environ, {"RUN_MAIN": run_main}),
             patch(
-                "encounters.management.commands.update_fan_trips.Command.handle",
-                side_effect=lambda *args, **kwargs: updated.set(),
-            ) as update,
+                "django.contrib.staticfiles.management.commands.runserver.Command.run",
+                **run_options,
+            ) as server,
         ):
-            call_command("runserver")
-            self.assertTrue(updated.wait(2))
-        update.assert_called_once()
+            yield server
 
-    def test_noreload_updates_fan_trips(self):
-        updated = Event()
-        with (
-            patch.dict(os.environ, {"RUN_MAIN": "false"}),
-            patch("django.contrib.staticfiles.management.commands.runserver.Command.run"),
-            patch(
-                "encounters.management.commands.update_fan_trips.Command.handle",
-                side_effect=lambda *args, **kwargs: updated.set(),
-            ) as update,
-        ):
-            call_command("runserver", use_reloader=False)
-            self.assertTrue(updated.wait(2))
-        update.assert_called_once()
+    def test_server_start_updates_fan_trips(self):
+        for use_reloader in (True, False):
+            with self.subTest(use_reloader=use_reloader):
+                updated = Event()
+                with (
+                    self.server_patches(),
+                    patch(
+                        "encounters.management.commands.update_fan_trips.Command.handle",
+                        side_effect=lambda *args, event=updated, **kwargs: event.set(),
+                    ) as update,
+                ):
+                    call_command("runserver", use_reloader=use_reloader)
+                    self.assertTrue(updated.wait(2))
+                update.assert_called_once()
 
     def test_reloader_children_do_not_update_again(self):
         with (
-            patch.dict(os.environ, {"RUN_MAIN": "true"}),
-            patch("django.contrib.staticfiles.management.commands.runserver.Command.run"),
+            self.server_patches(run_main="true"),
             patch("encounters.management.commands.update_fan_trips.Command.handle") as update,
         ):
             call_command("runserver")
@@ -51,8 +50,7 @@ class RunserverRefreshTests(SimpleTestCase):
     @override_settings(FAN_TRIPS_UPDATE_ON_START=False)
     def test_refresh_can_be_disabled(self):
         with (
-            patch.dict(os.environ, {"RUN_MAIN": "false"}),
-            patch("django.contrib.staticfiles.management.commands.runserver.Command.run"),
+            self.server_patches(),
             patch("encounters.management.commands.update_fan_trips.Command.handle") as update,
         ):
             call_command("runserver", use_reloader=False)
@@ -101,9 +99,7 @@ class RunserverRefreshTests(SimpleTestCase):
 
         try:
             with (
-                patch.dict(os.environ, {"RUN_MAIN": "false"}),
-                patch(
-                    "django.contrib.staticfiles.management.commands.runserver.Command.run",
+                self.server_patches(
                     side_effect=lambda **kwargs: self.assertTrue(started.wait(2)),
                 ) as server,
                 patch(
@@ -121,19 +117,29 @@ class RunserverRefreshTests(SimpleTestCase):
 
     def test_refresh_failure_is_logged_without_stopping_server(self):
         logged = Event()
-        with (
-            patch.dict(os.environ, {"RUN_MAIN": "false"}),
-            patch("django.contrib.staticfiles.management.commands.runserver.Command.run") as server,
-            patch(
-                "encounters.management.commands.update_fan_trips.Command.handle",
-                side_effect=RuntimeError("database unavailable"),
-            ),
-            patch(
-                "encounters.management.commands.runserver.logger.exception",
-                side_effect=lambda *args, **kwargs: logged.set(),
-            ) as log,
-        ):
-            call_command("runserver", use_reloader=False)
-            self.assertTrue(logged.wait(2))
+
+        class SignalHandler(logging.Handler):
+            def emit(self, record):
+                logged.set()
+
+        logger = logging.getLogger("encounters.management.commands.runserver")
+        with self.assertLogs(logger, level="ERROR") as captured:
+            handler = SignalHandler()
+            logger.addHandler(handler)
+            try:
+                with (
+                    self.server_patches() as server,
+                    patch(
+                        "encounters.management.commands.update_fan_trips.Command.handle",
+                        side_effect=RuntimeError("database unavailable"),
+                    ),
+                ):
+                    call_command("runserver", use_reloader=False)
+                    self.assertTrue(logged.wait(2))
+            finally:
+                logger.removeHandler(handler)
         server.assert_called_once()
-        log.assert_called_once()
+        self.assertEqual(len(captured.records), 1)
+        self.assertIn("Could not update Fan group Trips on server startup", captured.output[0])
+        self.assertIsInstance(captured.records[0].exc_info[1], RuntimeError)
+        self.assertEqual(str(captured.records[0].exc_info[1]), "database unavailable")
