@@ -116,7 +116,7 @@ class FootballServiceTestCase(TestCase):
             # Verify the URL was constructed correctly
             # March 2026 should use season 2025 (before July)
             expected_url = "https://api.openligadb.de//getmatchdata/bl1/2025"
-            mock_get.assert_called_once_with(expected_url, params={})
+            mock_get.assert_called_once_with(expected_url, params={}, timeout=10)
 
     def test_get_league_matches_extracts_correct_fields(self):
         """Test that all required fields are correctly extracted from API response."""

@@ -89,6 +89,22 @@ class JourneySearchViewTestCase(TestCase):
         self.assertIn("geocode", paths)
         self.assertIn("plan", paths)
 
+    def test_malformed_transitous_response_returns_502(self):
+        query = {"origin": "Frankfurt", "destination": "Munich",
+                 "datetime": "2026-03-28T14:00:00Z"}
+        api = FakeTransitous()
+
+        def malformed(url, **kwargs):
+            response = api(url, **kwargs)
+            if url.endswith("/v6/plan"):
+                response.json.return_value = {}
+            return response
+
+        with patch("requests.get", side_effect=malformed):
+            response = self.client.get(self.url, query)
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.data, {"code": "timetable_unavailable"})
+
     def test_departure_search_excludes_journeys_before_requested_time(self):
         api = FakeTransitous([
             itinerary("2026-03-28T13:59:00+01:00", "2026-03-28T15:00:00+01:00"),

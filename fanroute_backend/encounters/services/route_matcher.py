@@ -1,50 +1,99 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from enum import Enum
+
 from django.db import transaction
+from django.utils import timezone as django_timezone
 
 from football.models import Match
 from transport.models import Trip
-from transport.services.railway import RailwayService, UnknownPlacesError
+from transport.services.railway import BERLIN_TIME, RailwayService
 
 
-def find_away_routes_for_match(match_id: int) -> Trip:
-    """
-    Find journey options for an away team traveling to a match.
-    Creates a Trip with type=AWAY and associates journeys.
+class FanTripResult(Enum):
+    UPDATED = "updated"
+    REUSED = "reused"
 
-    Returns:
-        Trip object with associated journeys
-    """
-    match = Match.objects.select_related("home_team", "away_team").get(id=match_id)
-    origin = match.away_team.hometown
-    destination = match.home_team.hometown
-    kickoff = match.kickoff
 
-    earliest_arrival = kickoff - timedelta(hours=3)
-    latest_arrival = kickoff
+def reconcile_postponed_matches(season_matches: list[dict], selected_ids: set, now: datetime):
+    future = {
+        data["id"]: data["kickoff"] for data in season_matches
+        if data["id"] not in selected_ids and data["kickoff"] > now
+    }
+    today = now.astimezone(BERLIN_TIME).date()
+    matches = Match.objects.filter(
+        external_id__in=future, trips__trip_type=Trip.TripType.AWAY,
+        trips__travel_date__gte=today,
+    ).distinct()
+    for match in matches:
+        kickoff = future[match.external_id]
+        if match.kickoff == kickoff:
+            continue
+        travel_date = kickoff.astimezone(BERLIN_TIME).date()
+        with transaction.atomic():
+            match.kickoff = kickoff
+            match.save(update_fields=["kickoff"])
+            for trip in match.trips.filter(trip_type=Trip.TripType.AWAY, travel_date__gte=today):
+                if trip.travel_date != travel_date:
+                    trip.journeys.clear()
+                    trip.searched_at = None
+                    trip.travel_date = travel_date
+                    trip.save(update_fields=["travel_date", "searched_at"])
 
-    railway_service = RailwayService()
-    try:
-        journeys = railway_service.get_or_fetch_journeys(
-            origin=origin,
-            destination=destination,
-            earliest_time=earliest_arrival,
-            latest_time=latest_arrival,
-            mode="arrival",
-            max_results=3,
-        )
-    except UnknownPlacesError:
-        journeys = []
 
+def update_fan_trip(
+    match: Match, direction: Trip.Direction, now: datetime, force: bool = False
+) -> FanTripResult:
+    travel_date = match.kickoff.astimezone(BERLIN_TIME).date()
+    kickoff = match.kickoff.astimezone(timezone.utc)
+    if direction == Trip.Direction.OUTBOUND:
+        origin, destination = match.away_team.hometown, match.home_team.hometown
+        earliest, latest = kickoff - timedelta(hours=4), kickoff
+        mode = "arrival"
+    else:
+        origin, destination = match.home_team.hometown, match.away_team.hometown
+        earliest = kickoff + timedelta(hours=2, minutes=30)
+        latest = kickoff + timedelta(hours=6, minutes=30)
+        mode = "departure"
+    trip, _ = Trip.objects.get_or_create(
+        trip_type=Trip.TripType.AWAY,
+        match=match,
+        direction=direction,
+        defaults={
+            "origin": origin,
+            "destination": destination,
+            "travel_date": travel_date,
+        },
+    )
+    if (
+        not force
+        and trip.searched_at is not None
+        and trip.searched_at > now - timedelta(hours=24)
+        and trip.searched_kickoff == match.kickoff
+        and trip.origin == origin
+        and trip.destination == destination
+    ):
+        return FanTripResult.REUSED
+
+    trip.origin = origin
+    trip.destination = destination
+    trip.travel_date = travel_date
+    trip.searched_at = None
+    trip.save(update_fields=["origin", "destination", "travel_date", "searched_at"])
+
+    journeys = RailwayService().get_or_fetch_journeys(
+        origin=origin,
+        destination=destination,
+        earliest_time=earliest.astimezone(BERLIN_TIME),
+        latest_time=latest.astimezone(BERLIN_TIME),
+        mode=mode,
+        max_results=30,
+        force_refresh=True,
+        cache_empty=True,
+        cache_stations=True,
+    )
     with transaction.atomic():
-        trip, _ = Trip.objects.get_or_create(
-            trip_type=Trip.TripType.AWAY,
-            match=match,
-            defaults={
-                "origin": origin,
-                "destination": destination,
-                "travel_date": kickoff.date(),
-            },
-        )
         trip.journeys.set(journeys)
-
-    return trip
+        trip.searched_at = django_timezone.now()
+        trip.searched_kickoff = match.kickoff
+        trip.save(update_fields=["searched_at", "searched_kickoff"])
+    return FanTripResult.UPDATED

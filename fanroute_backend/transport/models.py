@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models import Q
 from django.core.exceptions import ValidationError
 
 # Shared because a user's Trip copies its station names.
@@ -118,7 +119,14 @@ class Trip(models.Model):
         AWAY = "AWAY", "Away Trip"
         USER = "USER", "User Trip"
 
+    class Direction(models.TextChoices):
+        OUTBOUND = "OUTBOUND", "Way there"
+        RETURN = "RETURN", "Way home"
+
     trip_type = models.CharField(max_length=10, choices=TripType.choices)
+    direction = models.CharField(max_length=10, choices=Direction.choices, null=True, blank=True)
+    searched_at = models.DateTimeField(null=True, blank=True)
+    searched_kickoff = models.DateTimeField(null=True, blank=True)
     origin = models.CharField(max_length=STATION_NAME_MAX_LENGTH)
     destination = models.CharField(max_length=STATION_NAME_MAX_LENGTH)
     travel_date = models.DateField()
@@ -137,8 +145,25 @@ class Trip(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["match", "direction"],
+                condition=Q(trip_type="AWAY"),
+                name="unique_fan_trip_direction",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(trip_type="AWAY", direction__isnull=False,
+                      direction__in=["OUTBOUND", "RETURN"])
+                    | Q(trip_type="USER", direction__isnull=True)
+                ),
+                name="fan_trip_direction_required",
+            ),
+        ]
 
     def clean(self):
+        if self.trip_type == self.TripType.AWAY and not self.direction:
+            self.direction = self.Direction.OUTBOUND
         if self.trip_type == self.TripType.AWAY and not self.match:
             raise ValidationError("AWAY trips must have a match.")
 

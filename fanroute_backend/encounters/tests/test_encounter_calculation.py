@@ -164,9 +164,13 @@ class EncounterCalculationTests(TestCase):
         user = self.journey("AB")
         self.user.journeys.add(user)
         self.fans.journeys.add(self.journey("A"), self.journey("X"))
+        other_match = Match.objects.create(
+            external_id=2, home_team=self.fans.match.home_team,
+            away_team=self.fans.match.away_team, kickoff=self.start,
+        )
         other_fans = Trip.objects.create(
             trip_type=Trip.TripType.AWAY, origin="A", destination="G",
-            travel_date=self.start.date(), match=self.fans.match,
+            travel_date=self.start.date(), match=other_match,
         )
         other_fans.journeys.add(self.journey("B"))
         results = find_encounters_for_trip(self.user.pk)
@@ -234,6 +238,7 @@ class EncounterCalculationTests(TestCase):
         farther_away = Trip.objects.create(
             trip_type=Trip.TripType.AWAY, origin="A", destination="G",
             travel_date=self.start.date() + timedelta(days=2), match=self.fans.match,
+            direction=Trip.Direction.RETURN,
         )
         farther_away.journeys.add(first)
         results = find_encounters_for_trip(self.user.pk)
