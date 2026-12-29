@@ -72,6 +72,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Start backend with demo data
         working-directory: fanroute_backend
+        env:
+          FAN_TRIPS_UPDATE_ON_START: "false"
         run: |
           uv sync --locked
           uv run python manage.py migrate

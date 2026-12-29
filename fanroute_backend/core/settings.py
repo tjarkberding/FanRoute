@@ -44,11 +44,11 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
+    "encounters",  # Must precede staticfiles to override its runserver command.
     "django.contrib.staticfiles",
     "rest_framework",
     "transport",
     "football",
-    "encounters",
     "api",
 ]
 
@@ -135,3 +135,4 @@ STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 FAN_TRIPS_LEAGUE = os.environ.get("FAN_TRIPS_LEAGUE", "bl1")
+FAN_TRIPS_UPDATE_ON_START = os.environ.get("FAN_TRIPS_UPDATE_ON_START", "true").lower() == "true"

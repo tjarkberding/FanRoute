@@ -18,6 +18,9 @@ python manage.py find_encounters --trip_id <id>
 python manage.py update_fan_trips [--force]         # refresh the next Matchday's Fan group Trips
 ```
 
+Starting `runserver` contacts OpenLigaDB and Transitous in the background to update Fan group Trips.
+Set `FAN_TRIPS_UPDATE_ON_START=false` in `fanroute_backend/.env` or the environment to disable it.
+
 Frontend, from `frontend/`:
 
 ```powershell
