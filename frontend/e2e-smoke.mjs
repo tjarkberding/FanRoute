@@ -35,7 +35,7 @@ const upcomingJourney = journey(91, [
   leg(92, frankfurt, stuttgart, "2026-10-10T00:45:00+02:00", "2026-10-10T01:55:00+02:00", "789", 0),
 ]);
 const encounter = {
-  other_trip: { id: 20, trip_type: "AWAY", team_name: "Stuttgart", origin: "Frankfurt", destination: "Stuttgart" },
+  other_trip: { id: 20, trip_type: "AWAY", direction: "OUTBOUND", team_name: "Stuttgart", origin: "Frankfurt", destination: "Stuttgart" },
   legs: [sharedLeg], journey_ids: [10, 11],
   fan_options: [
     { id: 30, departure_time: firstLeg.departure_time, legs: [{ ...firstLeg, id: 31 }, { ...sharedLeg, id: 35, departure_time: "2026-10-10T09:10:00.000001+02:00" }, { ...sharedLeg, id: 38, train_type: "IC" }, { ...sharedLeg, id: 32 }], includes_stretch: true },
@@ -48,6 +48,59 @@ const encounter = {
 const savedEncounter = {
   ...encounter, legs: [overnightJourney.legs[1]], journey_ids: [overnightJourney.id],
 };
+
+// 15 options, of which `count` have a Shared stretch. The first four never do.
+const fifteenOptions = (count) => Array.from({ length: 15 }, (_, i) => ({
+  id: 100 + i, departure_time: `2026-10-10T${String(6 + Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}:00+02:00`,
+  legs: [firstLeg, sharedLeg], includes_stretch: i >= 4 && i < 4 + count,
+}));
+const encounterWith = (legs, count) => ({
+  ...encounter, legs, fan_options: fifteenOptions(count), coverage: { included: count, total: 15 },
+});
+const bothDirections = [
+  encounterWith([firstLeg, sharedLeg], 3),
+  encounterWith([sharedLeg], 5),
+  encounterWith([sharedLeg], 6),
+  encounterWith([sharedLeg], 7),
+  { ...encounterWith([sharedLeg], 3), other_trip: { ...encounter.other_trip, id: 21, direction: "RETURN", origin: "Stuttgart", destination: "Frankfurt" } },
+];
+const twelveFanTrips = Array.from({ length: 12 }, (_, i) => ({
+  ...encounter, other_trip: { ...encounter.other_trip, id: 20 + i },
+}));
+const sameStationsOnDifferentTrains = [
+  { ...encounter, legs: [firstLeg], journey_ids: [10] },
+  { ...encounter, legs: [earlierLeg], journey_ids: [11] },
+  { ...encounter, legs: [sharedLeg], journey_ids: [10, 11] },
+];
+const ulm = station(4, "Ulm");
+const augsburg = station(5, "Augsburg");
+const longJourney = journey(60, [
+  firstLeg, sharedLeg,
+  leg(61, stuttgart, ulm, "2026-10-10T10:10:00+02:00", "2026-10-10T11:00:00+02:00", "61", 2),
+  leg(62, ulm, augsburg, "2026-10-10T11:10:00+02:00", "2026-10-10T12:00:00+02:00", "62", 3),
+]);
+const separateStretches = [
+  { ...encounter, legs: [firstLeg, sharedLeg], journey_ids: [60] },
+  { ...encounter, legs: [firstLeg], journey_ids: [60] },
+  { ...encounter, legs: [longJourney.legs[3]], journey_ids: [60] },
+];
+
+/** Width in CSS pixels at which `element` is painted, `offset` pixels below its top (or above its bottom if negative). */
+const paintedWidth = (locator, offset) => locator.evaluate((element, offset) => {
+  element.scrollIntoView({ block: "center" });
+  const { left, right, top, bottom } = element.getBoundingClientRect();
+  const y = offset < 0 ? bottom + offset : top + offset;
+  const step = 0.1;
+  let hits = 0;
+  for (let x = left - 1; x <= right + 1; x += step) {
+    if (document.elementsFromPoint(x, y).includes(element)) hits++;
+  }
+  return hits * step;
+}, offset);
+const assertClose = (width, expected, message) =>
+  assert.ok(Math.abs(width - expected) <= 0.6, `${message}: expected ${expected}px, got ${width.toFixed(1)}px`);
+const assertWidth = async (locator, offset, expected, message) =>
+  assertClose(await paintedWidth(locator, offset), expected, message);
 
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
@@ -65,6 +118,7 @@ try {
     let deleteGate = Promise.resolve();
     let deleteFails = false;
     let deleteMissing = false;
+    let mockEncounters = null;
     let nextTripId = 4;
     const deletedTripIds = [];
     const deleteRequests = [];
@@ -92,6 +146,7 @@ try {
       return route.fulfill({ status: 204 });
     });
     await page.route("**/api/trips/*/encounters/", (route) => {
+      if (mockEncounters) return route.fulfill({ json: { encounters: mockEncounters } });
       if (route.request().url().includes("/4/encounters/")) {
         return route.fulfill({ json: { encounters: [savedEncounter] } });
       }
@@ -284,36 +339,51 @@ try {
     assert.equal(await timetables.count(), 3);
     assert.equal(await page.getByText(/^Reiseoption \d$/).count(), 3);
     const rows = (index) => timetables.nth(index).locator(":scope > li");
-    assert.match(await rows(0).nth(0).innerText(), /08:00\s+Frankfurt\s+ICE 123\s+09:00\s+Mannheim/);
-    // The Encounter sits on the Leg where it starts, in every option that has it.
-    assert.equal(await rows(0).nth(0).locator("details").count(), 0);
-    assert.equal(await rows(0).nth(1).getByText("Fans von Stuttgart bis Stuttgart").count(), 1);
-    assert.equal(await rows(1).nth(1).getByText("Fans von Stuttgart").count(), 1);
-    assert.equal(await timetables.nth(2).locator("details").count(), 0);
-
-    const encounterDetails = rows(0).nth(1).locator("details").first();
-    assert.equal(await encounterDetails.getAttribute("open"), null);
-    await encounterDetails.locator(":scope > summary").click();
-    assert.match(await encounterDetails.innerText(), /Frankfurt → Stuttgart/);
-    assert.match(await encounterDetails.innerText(), /2 von 3 Fan-Reiseoptionen enthalten diese Strecke\./);
-    const options = encounterDetails.locator("details");
-    const summaries = await options.locator(":scope > summary").allInnerTexts();
-    assert.equal(summaries.length, 3);
-    assert.match(summaries[0], /07:00 – 10:00\s+mit gemeinsamer Strecke/);
-    assert.match(summaries[1], /08:00 – 10:00\s+mit gemeinsamer Strecke/);
-    assert.match(summaries[2], /11:00 – 12:00\s+ohne gemeinsame Strecke/);
-    assert.deepEqual(
-      await options.evaluateAll((elements) => elements.map((element) => element.open)),
-      [true, false, false],
-      "The first option that includes the stretch is open",
-    );
-    await options.nth(1).locator("summary").click();
-    const optionLegs = options.nth(1).locator("li");
+    assert.match(await rows(0).nth(0).innerText(), /08:00\s+Frankfurt\s+ICE 123/);
+    assert.match(await rows(0).nth(1).innerText(), /09:00\s+Mannheim/);
+    const encounterDetails = page.getByRole("list", { name: "Begegnungen" }).getByRole("listitem").first();
+    const groupButton = encounterDetails.getByRole("button", { name: /Fans von Stuttgart/ });
+    assert.equal(await groupButton.getAttribute("aria-expanded"), "false");
+    await groupButton.focus();
+    await page.keyboard.press("Enter");
+    assert.match(await encounterDetails.innerText(), /Hinfahrt Frankfurt → Stuttgart/);
+    assert.match(await encounterDetails.innerText(), /2 von 3/);
+    const options = encounterDetails.getByRole("group", { name: "Abfahrten der Fans" }).getByRole("button");
+    assert.equal(await options.count(), 3);
+    assert.equal(await options.nth(0).getAttribute("aria-pressed"), "true");
+    await options.nth(1).click();
+    const optionLegs = encounterDetails.getByRole("list", { name: "Fahrt der Fans" }).getByRole("listitem");
     const marked = await optionLegs.allInnerTexts()
       .then((texts) => texts.map((text) => text.includes("Gemeinsame Strecke")));
     assert.deepEqual(marked, [false, false, false, true]);
-    await options.nth(2).locator("summary").click();
-    assert.equal(await options.nth(2).getByText("Gemeinsame Strecke", { exact: true }).count(), 0);
+    await options.nth(2).click();
+    assert.equal(await encounterDetails.getByText("Gemeinsame Strecke", { exact: true }).count(), 0);
+
+    mockEncounters = bothDirections;
+    await page.reload();
+    await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).click();
+    await page.getByText("5 mögliche Begegnungen:").waitFor();
+    const groups = page.getByRole("list", { name: "Begegnungen" }).locator(":scope > li");
+    assert.equal(await groups.count(), 2);
+    assert.match(await groups.nth(0).innerText(), /Hinfahrt.*ab Frankfurt bis Stuttgart.*3 von 15.*ab Mannheim bis Stuttgart.*5 von 15.*6 von 15.*7 von 15/s);
+    assert.match(await groups.nth(1).innerText(), /Rückfahrt Stuttgart → Frankfurt/);
+    const lane = (row, index) => rows(0).nth(row).locator("button").nth(index);
+    const line = (row) => lane(row, 0).locator("path");
+    const cap = (row) => lane(row, 0).locator("span");
+    await assertWidth(line(0), 40, 6, "One Encounter has the base thickness");
+    await assertWidth(line(1), 1, 6, "The line continues across the change of trains");
+    await assertWidth(line(2), 1, 6, "The line swells from the base thickness");
+    await assertWidth(line(2), -2, 18, "Four overlapping Encounters have the maximum thickness");
+    await groups.nth(0).getByRole("button", { name: /Fans von Stuttgart/ }).click();
+    assert.equal(await groups.nth(0).getByRole("group", { name: "Abfahrten der Fans" }).getByRole("button").count(), 15);
+    const pressed = await groups.nth(0).getByRole("group", { name: "Abfahrten der Fans" }).getByRole("button")
+      .evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-pressed")));
+    assert.equal(pressed.indexOf("true"), 4, "The first option with a Shared stretch is selected");
+    const opacity = (locator) => locator.evaluate((element) => Number(getComputedStyle(element).opacity));
+    assert.equal(await opacity(lane(2, 0)), 1);
+    assert.ok(await opacity(lane(2, 1)) < 0.5, "The other line fades");
+    await lane(2, 1).click();
+    assert.equal(await groups.nth(1).getByRole("button", { name: /Fans von Stuttgart/ }).getAttribute("aria-expanded"), "true");
 
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(
@@ -321,7 +391,60 @@ try {
       true,
       "The Trip with an open Encounter fits a phone screen",
     );
+    mockEncounters = sameStationsOnDifferentTrains;
+    await page.reload();
+    await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).click();
+    await page.getByText("3 mögliche Begegnungen:").waitFor();
+    assert.match(
+      await groups.nth(0).innerText(),
+      /ab Frankfurt bis Mannheim\s+in Reiseoption 1\s.*ab Frankfurt bis Mannheim\s+in Reiseoption 2\s.*ab Mannheim bis Stuttgart\s+in Reiseoption 1 und 2\s/s,
+      "Rows say which timetable their line is on",
+    );
+
+    mockEncounters = twelveFanTrips;
+    await page.reload();
+    await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).click();
+    await page.getByText("12 mögliche Begegnungen:").waitFor();
+    const markers = await rows(0).nth(2).locator("button > span").evaluateAll((elements) =>
+      elements.map((element) => {
+        const { left, right, width } = element.getBoundingClientRect();
+        return { left, right, width };
+      }),
+    );
+    assert.equal(markers.length, 12);
+    assert.ok(markers.every((marker, index) => marker.width > 0 && (!index || markers[index - 1].right <= marker.left + 0.1)), "Crowded line numbers do not overlap");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    const narrowLine = await paintedWidth(line(2), -2);
+    assert.ok(narrowLine < 5, "The line narrows with its lane");
+    assertClose((await cap(3).boundingBox()).width, narrowLine, "The end is as wide as a narrow line");
+
     await page.setViewportSize({ width: 1280, height: 900 });
+    mockTrips = [trip(6, [longJourney])];
+    mockEncounters = separateStretches;
+    await page.reload();
+    await page.getByRole("button", { name: /Frankfurt → München/ }).click();
+    await page.getByText("3 mögliche Begegnungen:").waitFor();
+    assert.equal(await groups.count(), 1);
+    assert.doesNotMatch(await groups.nth(0).innerText(), /Reiseoption/, "A single Journey option needs no number");
+    await assertWidth(line(1), 1, 12, "Two overlapping Encounters");
+    await assertWidth(line(1), -2, 6, "The line thins out again");
+    for (const row of [3, 7]) {
+      assertClose((await cap(row).boundingBox()).width, 6, "The end is as wide as the line");
+      assert.ok(await paintedWidth(cap(row), -0.3) < 4, "The end is round");
+    }
+    for (const row of [4, 5]) assert.equal(await lane(row, 0).count(), 0, "No line between separate stretches");
+    assert.equal(await lane(0, 0).innerText(), "1");
+    assert.equal(await lane(6, 0).innerText(), "1", "A separate stretch repeats the number");
+
+    mockTrips = trips;
+    mockEncounters = [];
+    await page.reload();
+    await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).click();
+    await page.getByText("Keine Begegnungen für diese Fahrt gefunden.").waitFor();
+    assert.equal(await timetables.count(), 3);
+    assert.equal(await timetables.locator("svg path").count(), 0);
+    assert.equal(await page.getByRole("list", { name: "Begegnungen" }).count(), 0);
+    mockEncounters = null;
 
     // Deletion is available only in the selected Trip's details.
     await page.reload();
@@ -376,8 +499,8 @@ try {
     await page.getByRole("button", { name: /Frankfurt → München/ }).last().click();
     await page.getByText("1 mögliche Begegnung:").waitFor();
     assert.equal(await timetables.count(), 2);
-    assert.equal(await timetables.nth(0).locator(":scope > li > div > details").count(), 1);
-    assert.equal(await timetables.nth(1).locator("details").count(), 0);
+    assert.equal(await timetables.nth(0).locator("button svg path").count(), 1);
+    assert.equal(await timetables.nth(1).locator("button svg path").count(), 0);
 
     // Older Trips with no Journey option still display, and so does a failed load.
     mockTrips = [trip(5, []), ...trips];
@@ -421,11 +544,11 @@ try {
     saveFails = false;
     savedRequests.length = 0;
     await save.click();
-    await page.getByText("Fans von Stuttgart bis Stuttgart").waitFor();
+    await page.getByRole("button", { name: /Fans von Stuttgart/ }).waitFor();
     assert.deepEqual(savedRequests, [{ journey_id: 90 }]);
     assert.equal(await timetables.count(), 1);
     assert.equal(await page.getByText(/^Reiseoption \d$/).count(), 0);
-    assert.equal(await rows(0).nth(1).locator("details").count(), 4);
+    assert.equal(await page.getByRole("list", { name: "Begegnungen" }).locator(":scope > li").count(), 1);
     assert.equal(await results.count(), 0);
     const tripButtons = page.getByRole("button", { name: /2026-10-/ });
     assert.equal(await tripButtons.count(), 4);
@@ -561,13 +684,12 @@ try {
     await page.goto(BASE_URL);
     await page.getByRole("button", { name: /Frankfurt → München/ }).first().click();
     await page.getByText("2 mögliche Begegnungen:").waitFor();
-    await page.getByText("Fans von Stuttgart bis München Hbf").waitFor();
-    await page.getByText("Fans von Dortmund bis München Hbf").waitFor();
-    const encounterDetails = page.getByRole("list", { name: "Fahrplan" }).locator("li > div > details").first();
-    assert.equal(await encounterDetails.getAttribute("open"), null);
-    await encounterDetails.locator(":scope > summary").click();
-    assert.equal(await encounterDetails.getByText("1 von 1 Fan-Reiseoptionen", { exact: false }).count(), 1);
-    assert.equal(await encounterDetails.getByText("Gemeinsame Strecke", { exact: true }).count(), 1);
+    const encounterDetails = page.getByRole("list", { name: "Begegnungen" }).locator(":scope > li").first();
+    const groupButton = encounterDetails.getByRole("button", { name: /Fans von/ });
+    assert.equal(await groupButton.getAttribute("aria-expanded"), "false");
+    await groupButton.click();
+    assert.match(await encounterDetails.innerText(), /1 von 1/);
+    assert.ok(await encounterDetails.getByText("Gemeinsame Strecke", { exact: true }).count() >= 1);
   }
   console.log("Smoke test passed!");
 } finally {
