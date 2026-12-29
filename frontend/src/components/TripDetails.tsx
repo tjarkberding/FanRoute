@@ -1,6 +1,6 @@
 import { useState, type ReactNode, type RefObject } from "react";
 import { formatDay, formatTime } from "../germanTime";
-import { stretchStart } from "../legSignature";
+import { sharedLegIndices } from "../legSignature";
 import type { Encounter, Journey, Trip } from "../types";
 import EncounterDetails, { type EncounterGroup } from "./EncounterDetails";
 
@@ -30,15 +30,17 @@ function Timetable({ journey, groups, open, onToggle }: {
   open: number | null;
   onToggle: (id: number) => void;
 }) {
-  const counts = groups.map((group) => {
+  // Per Fan group Trip, how many Encounters overlap in each interval after a timetable row.
+  // Even intervals are the Legs (2 * Leg index), odd ones the changes between them.
+  const overlaps = groups.map((group) => {
     const intervals = Array<number>(journey.legs.length * 2).fill(0);
     for (const encounter of group.encounters) {
       if (!encounter.journey_ids.includes(journey.id)) continue;
-      const start = stretchStart(journey.legs, encounter.legs);
-      if (start < 0) continue;
-      for (let i = start * 2; i <= (start + encounter.legs.length - 1) * 2; i++) {
-        intervals[i]++;
-      }
+      const shared = sharedLegIndices(journey.legs, encounter.legs);
+      shared.forEach((legIndex, position) => {
+        if (position > 0) intervals[legIndex * 2 - 1]++;
+        intervals[legIndex * 2]++;
+      });
     }
     return intervals;
   });
@@ -60,8 +62,8 @@ function Timetable({ journey, groups, open, onToggle }: {
           </div>
           <div aria-hidden="true" className="flex shrink-0" style={{ width: `${groups.length * 24}px`, maxWidth: "45%" }}>
             {groups.map((group, groupIndex) => {
-              const before = index ? counts[groupIndex][index - 1] : 0;
-              const after = counts[groupIndex][index];
+              const before = index ? overlaps[groupIndex][index - 1] : 0;
+              const after = overlaps[groupIndex][index];
               if (!before && !after) return <span key={group.trip.id} className="flex-1" />;
               const from = Math.min(before || after, 3) * 3;
               const to = Math.min(after || before, 3) * 3;
@@ -79,8 +81,8 @@ function Timetable({ journey, groups, open, onToggle }: {
                     </span>
                   )}
                   {!after && before > 0 && (
-                    <span style={{ backgroundColor: group.colour, width: `${to * 2}px`, maxWidth: "100%", height: `${to}px` }}
-                      className="absolute top-3 left-1/2 -translate-x-1/2 rounded-b-full" />
+                    <span style={{ backgroundColor: group.colour, width: `${(to * 2 / 24) * 100}%` }}
+                      className="absolute top-3 left-1/2 aspect-2/1 -translate-x-1/2 rounded-b-full" />
                   )}
                 </button>
               );
@@ -174,7 +176,7 @@ export default function TripDetails({
       {groups.length > 0 && (
         <ul aria-label="Begegnungen" className="mt-3 divide-y divide-slate-200 border-y border-slate-200">
           {groups.map((group) => (
-            <EncounterDetails key={group.trip.id} group={group} open={openGroup === group.trip.id} onToggle={() => toggleGroup(group.trip.id)} />
+            <EncounterDetails key={group.trip.id} group={group} journeyIds={trip.journeys.map(({ id }) => id)} open={openGroup === group.trip.id} onToggle={() => toggleGroup(group.trip.id)} />
           ))}
         </ul>
       )}

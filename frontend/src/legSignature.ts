@@ -11,12 +11,12 @@ export function legSignature(leg: Leg): string {
   ]);
 }
 
-/** Index of the Leg where `stretch` starts within `legs`, or -1 if they do not contain it. */
-export function stretchStart(legs: Leg[], stretch: Leg[]): number {
-  if (stretch.length === 0) return -1;
+/** Indices of the Legs in `legs` that `stretch` covers, or none if they do not contain it. */
+export function sharedLegIndices(legs: Leg[], stretch: Leg[]): number[] {
   const signatures = legs.map(legSignature);
   const wanted = stretch.map(legSignature);
-  return signatures.findIndex((_, start) =>
-    wanted.every((signature, offset) => signatures[start + offset] === signature),
+  const start = signatures.findIndex((_, index) =>
+    wanted.every((signature, offset) => signatures[index + offset] === signature),
   );
+  return start < 0 ? [] : stretch.map((_, offset) => start + offset);
 }

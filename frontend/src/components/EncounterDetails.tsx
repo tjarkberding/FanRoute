@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { formatTime } from "../germanTime";
-import { stretchStart } from "../legSignature";
+import { sharedLegIndices } from "../legSignature";
 import type { Encounter, FanOption } from "../types";
 
 export interface EncounterGroup {
@@ -37,10 +37,7 @@ function JourneyOptions({ group }: { group: EncounterGroup }) {
   const sharedLegs = new Set<number>();
   for (const encounter of group.encounters) {
     if (!encounter.fan_options.some((option) => option.id === selected.id && option.includes_stretch)) continue;
-    const start = stretchStart(selected.legs, encounter.legs);
-    if (start >= 0) {
-      encounter.legs.forEach((_, offset) => sharedLegs.add(start + offset));
-    }
+    sharedLegIndices(selected.legs, encounter.legs).forEach((index) => sharedLegs.add(index));
   }
 
   return (
@@ -81,12 +78,22 @@ function JourneyOptions({ group }: { group: EncounterGroup }) {
   );
 }
 
+/** The numbers under which the Trip details show the Encounter's Journey options, e.g. "1 und 2". */
+function journeyNumbers(encounter: Encounter, journeyIds: number[]): string {
+  const numbers = journeyIds.flatMap((id, index) =>
+    encounter.journey_ids.includes(id) ? [String(index + 1)] : [],
+  );
+  return new Intl.ListFormat("de").format(numbers);
+}
+
 export default function EncounterDetails({
   group,
+  journeyIds,
   open,
   onToggle,
 }: {
   group: EncounterGroup;
+  journeyIds: number[];
   open: boolean;
   onToggle: () => void;
 }) {
@@ -103,7 +110,12 @@ export default function EncounterDetails({
           </span>
           {group.encounters.map((encounter, index) => (
             <span key={index} className="flex justify-between gap-3 text-sm text-slate-800">
-              <span>ab {encounter.legs[0].origin.name} bis {encounter.legs[encounter.legs.length - 1].destination.name}</span>
+              <span>
+                ab {encounter.legs[0].origin.name} bis {encounter.legs[encounter.legs.length - 1].destination.name}
+                {journeyIds.length > 1 && (
+                  <span className="block text-slate-600">in Reiseoption {journeyNumbers(encounter, journeyIds)}</span>
+                )}
+              </span>
               <span className="shrink-0 tabular-nums">{encounter.coverage.included} von {encounter.coverage.total}</span>
             </span>
           ))}

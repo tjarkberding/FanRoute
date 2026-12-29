@@ -133,7 +133,7 @@ class EncounterEndpointTests(TestCase):
         self.user_trip.save()
         self.user_trip.journeys.add(user_journey)
         self.away_trip.journeys.add(outbound_journey)
-        home_trip = Trip.objects.create(
+        return_trip = Trip.objects.create(
             trip_type=Trip.TripType.AWAY,
             direction=Trip.Direction.RETURN,
             match=self.away_trip.match,
@@ -141,7 +141,7 @@ class EncounterEndpointTests(TestCase):
             destination="Berlin",
             travel_date=self.departure.date(),
         )
-        home_trip.journeys.add(return_journey)
+        return_trip.journeys.add(return_journey)
 
         response = self.client.get(f"/api/trips/{self.user_trip.id}/encounters/")
 
@@ -149,7 +149,7 @@ class EncounterEndpointTests(TestCase):
         self.assertEqual(
             {(item["other_trip"]["id"], item["other_trip"]["direction"])
              for item in response.json()["encounters"]},
-            {(self.away_trip.id, "OUTBOUND"), (home_trip.id, "RETURN")},
+            {(self.away_trip.id, "OUTBOUND"), (return_trip.id, "RETURN")},
         )
 
     @patch("api.views.trips.find_encounters_for_trip", return_value=[])
