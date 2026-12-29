@@ -15,6 +15,7 @@ mypy .
 python manage.py runserver
 python manage.py create_test_data [--clean]         # --clean deletes and recreates it
 python manage.py find_encounters --trip_id <id>
+python manage.py update_fan_trips [--force]         # refresh the next Matchday's Fan group Trips
 ```
 
 Frontend, from `frontend/`:

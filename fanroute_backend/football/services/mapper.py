@@ -16,7 +16,9 @@ class MatchMapper:
         )
         if not created:
             match.kickoff = api_data["kickoff"]
-            match.save(update_fields=["kickoff"])
+            match.home_team = home_team
+            match.away_team = away_team
+            match.save(update_fields=["kickoff", "home_team", "away_team"])
         return match
 
     def _save_team(self, team_name: str) -> Team:

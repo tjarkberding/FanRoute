@@ -9,6 +9,32 @@ class FootballService:
     
     def __init__(self):
         self.BASE_URL = "https://api.openligadb.de/"
+
+    def get_next_matchday(self, now: datetime, league: str) -> list[dict]:
+        season_year = self._get_year_of_season_start(now.astimezone(
+            ZoneInfo("Europe/Berlin")
+        ).date())
+        response = requests.get(
+            f"{self.BASE_URL}/getmatchdata/{league}/{season_year}", params={}
+        )
+        response.raise_for_status()
+        future = []
+        for match in response.json():
+            kickoff = datetime.fromisoformat(match["matchDateTime"])
+            if kickoff.tzinfo is None:
+                kickoff = kickoff.replace(tzinfo=ZoneInfo("Europe/Berlin"))
+            if kickoff > now:
+                future.append({
+                    "id": match["matchID"],
+                    "home_team": match["team1"]["teamName"],
+                    "away_team": match["team2"]["teamName"],
+                    "kickoff": kickoff,
+                    "group": match["group"]["groupOrderID"],
+                })
+        if not future:
+            return []
+        group = min(future, key=lambda match: match["kickoff"])["group"]
+        return [match for match in future if match["group"] == group]
         
         
     #Test dafür schreiben    

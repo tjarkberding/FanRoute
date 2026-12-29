@@ -11,7 +11,8 @@ class StationStopIdMigrationTestCase(TransactionTestCase):
     migrate_to = [("transport", "0004_station_stop_id")]
 
     def test_cache_is_deleted_but_user_trip_survives(self):
-        self.addCleanup(lambda: MigrationExecutor(connection).migrate(self.migrate_to))
+        latest = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(latest))
         executor = MigrationExecutor(connection)
         executor.migrate(self.migrate_from)
         old_apps = executor.loader.project_state(self.migrate_from).apps
@@ -41,6 +42,7 @@ class StationStopIdMigrationTestCase(TransactionTestCase):
         for model in ("Station", "Journey", "Leg"):
             self.assertEqual(new_apps.get_model("transport", model).objects.count(), 0)
         self.assertTrue(new_apps.get_model("transport", "Trip").objects.filter(pk=trip.pk).exists())
+        MigrationExecutor(connection).migrate(latest)
         response = APIClient().get(f"/api/trips/{trip.pk}/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["journeys"], [])

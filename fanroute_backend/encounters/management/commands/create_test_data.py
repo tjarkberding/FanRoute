@@ -261,6 +261,7 @@ class Command(BaseCommand):
             trip_1, created = Trip.objects.get_or_create(
                 trip_type=Trip.TripType.AWAY,
                 match=match_1,
+                direction=Trip.Direction.OUTBOUND,
                 defaults={
                     "origin": "Dortmund",
                     "destination": "München",
@@ -276,6 +277,7 @@ class Command(BaseCommand):
             trip_2, created = Trip.objects.get_or_create(
                 trip_type=Trip.TripType.AWAY,
                 match=match_2,
+                direction=Trip.Direction.OUTBOUND,
                 defaults={
                     "origin": "Stuttgart",
                     "destination": "München",

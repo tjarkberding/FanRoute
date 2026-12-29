@@ -1,0 +1,182 @@
+from datetime import datetime, timedelta, timezone
+from io import StringIO
+from unittest.mock import MagicMock, patch
+
+import requests
+from django.core.management import call_command, CommandError
+from django.db import connection
+from django.test import TransactionTestCase, override_settings
+
+from football.models import Match
+from transport.models import JourneySearch, Trip
+from transport.tests.fake_transitous import FakeTransitous, itinerary
+
+
+def match_data(match_id, kickoff, group):
+    return {
+        "matchID": match_id,
+        "matchDateTime": kickoff,
+        "group": {"groupOrderID": group},
+        "team1": {"teamName": "FC Bayern München"},
+        "team2": {"teamName": "Eintracht Frankfurt"},
+    }
+
+
+class UpdateFanTripsTests(TransactionTestCase):
+    now = datetime(2027, 1, 5, 18, 0, tzinfo=timezone.utc)
+
+    def run_update(self, matches, transitous, now=None, force=False, football_error=None):
+        football = MagicMock()
+        football.json.return_value = matches
+        football.raise_for_status.side_effect = football_error
+        football_requests = []
+
+        def request(url, **kwargs):
+            self.assertFalse(connection.in_atomic_block)
+            if "openligadb" in url:
+                football_requests.append(url)
+                return football
+            return transitous(url, **kwargs)
+
+        output, errors = StringIO(), StringIO()
+        with (
+            patch("requests.get", side_effect=request),
+            patch("django.utils.timezone.now", return_value=now or self.now),
+        ):
+            call_command("update_fan_trips", force=force, stdout=output, stderr=errors)
+        return output.getvalue(), errors.getvalue(), football_requests
+
+    def test_next_midweek_matchday_creates_both_directions(self):
+        matches = [
+            match_data(1, "2027-01-05T18:30:00", 16),
+            match_data(2, "2027-01-06T20:30:00", 16),
+            match_data(3, "2027-01-09T15:30:00", 17),
+        ]
+        transitous = FakeTransitous()
+        output, _, _ = self.run_update(matches, transitous)
+
+        self.assertEqual(Trip.objects.count(), 2)
+        self.assertEqual(set(Trip.objects.values_list("match__external_id", flat=True)), {2})
+        self.assertEqual(
+            set(Trip.objects.values_list("origin", "destination")),
+            {("Frankfurt am Main", "München"), ("München", "Frankfurt am Main")},
+        )
+        self.assertEqual(len(transitous.params_for("/v6/plan")), 2)
+        self.assertIn("updated: 2", output)
+
+    def test_windows_include_both_ends_and_all_options(self):
+        arrivals = [
+            "2027-01-06T15:29:59Z", "2027-01-06T15:30:00Z",
+            "2027-01-06T16:30:00Z", "2027-01-06T17:30:00Z",
+            "2027-01-06T18:30:00Z", "2027-01-06T19:30:00Z",
+            "2027-01-06T19:30:01Z",
+        ]
+        departures = [
+            "2027-01-06T21:59:59Z", "2027-01-06T22:00:00Z",
+            "2027-01-06T23:00:00Z", "2027-01-07T00:00:00Z",
+            "2027-01-07T01:00:00Z", "2027-01-07T02:00:00Z",
+            "2027-01-07T02:00:01Z",
+        ]
+        itineraries = [
+            itinerary(start="2027-01-06T12:00:00Z", end=end, train=f"ICE {i}")
+            for i, end in enumerate(arrivals)
+        ] + [
+            itinerary(start=start, end="2027-01-07T05:00:00Z", train=f"RE {i}")
+            for i, start in enumerate(departures)
+        ]
+        transitous = FakeTransitous(itineraries)
+        self.run_update([match_data(2, "2027-01-06T20:30:00", 16)], transitous)
+
+        outbound = Trip.objects.get(direction=Trip.Direction.OUTBOUND)
+        home = Trip.objects.get(direction=Trip.Direction.RETURN)
+        self.assertEqual(outbound.journeys.count(), 5)
+        self.assertEqual(home.journeys.count(), 5)
+        self.assertEqual(
+            set(outbound.journeys.values_list("arrival_time", flat=True)),
+            {datetime.fromisoformat(time.replace("Z", "+00:00")) for time in arrivals[1:-1]},
+        )
+        self.assertEqual(
+            set(home.journeys.values_list("departure_time", flat=True)),
+            {datetime.fromisoformat(time.replace("Z", "+00:00")) for time in departures[1:-1]},
+        )
+        plans = transitous.params_for("/v6/plan")
+        self.assertEqual([p["numItineraries"] for p in plans], [30, 30])
+        self.assertEqual([p["arriveBy"] for p in plans], ["true", "false"])
+        self.assertEqual([p["time"] for p in plans], [
+            "2027-01-06T20:30:00+01:00", "2027-01-06T23:00:00+01:00",
+        ])
+        self.assertEqual(plans[0]["fromPlace"], plans[1]["toPlace"])
+        self.assertEqual(plans[0]["toPlace"], plans[1]["fromPlace"])
+
+    def test_reuse_empty_search_and_refresh_after_24_hours_force_and_reschedule(self):
+        matches = [match_data(2, "2027-01-06T20:30:00", 16)]
+        transitous = FakeTransitous()
+        self.run_update(matches, transitous)
+        output, _, _ = self.run_update(matches, transitous, now=self.now + timedelta(hours=1))
+        self.assertIn("reused: 2", output)
+        self.assertEqual(len(transitous.params_for("/v6/plan")), 2)
+        self.assertEqual(JourneySearch.objects.count(), 2)
+
+        self.run_update(matches, transitous, now=self.now + timedelta(hours=24))
+        self.assertEqual(len(transitous.params_for("/v6/plan")), 4)
+        self.run_update(matches, transitous, now=self.now + timedelta(hours=25), force=True)
+        self.assertEqual(len(transitous.params_for("/v6/plan")), 6)
+        matches[0]["matchDateTime"] = "2027-01-07T00:30:00"
+        self.run_update(matches, transitous, now=self.now + timedelta(hours=25, minutes=1))
+        self.assertEqual(len(transitous.params_for("/v6/plan")), 8)
+        self.assertEqual(set(Trip.objects.values_list("travel_date", flat=True)), {
+            datetime(2027, 1, 7).date()
+        })
+
+    def test_failed_search_preserves_options_and_retries_other_direction(self):
+        matches = [match_data(2, "2027-01-06T20:30:00", 16)]
+        transitous = FakeTransitous([itinerary(
+            start="2027-01-06T12:00:00Z", end="2027-01-06T17:00:00Z"
+        )])
+        self.run_update(matches, transitous)
+        trip = Trip.objects.get(direction=Trip.Direction.OUTBOUND)
+        journeys = set(trip.journeys.all())
+        self.assertEqual(len(journeys), 1)
+
+        class FailFirstPlan(FakeTransitous):
+            def __call__(self, url, params=None, **kwargs):
+                if url.endswith("/v6/plan") and params["arriveBy"] == "true":
+                    raise requests.ConnectionError("offline")
+                return super().__call__(url, params=params, **kwargs)
+
+        failing = FailFirstPlan()
+        output, errors, _ = self.run_update(matches, failing, force=True)
+        self.assertIn("failed: 1", output)
+        self.assertIn("updated: 1", output)
+        self.assertIn("offline", errors)
+        trip.refresh_from_db()
+        self.assertIsNone(trip.searched_at)
+        self.assertEqual(set(trip.journeys.all()), journeys)
+        self.run_update(matches, transitous)
+        self.assertEqual(len(transitous.params_for("/v6/plan")), 3)
+
+    @override_settings(FAN_TRIPS_LEAGUE="bl2")
+    def test_end_of_season_and_league_setting(self):
+        output, _, urls = self.run_update(
+            [match_data(1, "2027-01-05T18:30:00", 16)], FakeTransitous()
+        )
+        self.assertIn("No future matches", output)
+        self.assertIn("/bl2/2026", urls[0])
+        self.assertEqual(Trip.objects.count(), 0)
+
+    def test_football_failure_changes_nothing(self):
+        transitous = FakeTransitous()
+        with self.assertRaisesMessage(CommandError, "OpenLigaDB request failed"):
+            self.run_update([], transitous, football_error=requests.HTTPError("offline"))
+        self.assertFalse(Match.objects.exists())
+        self.assertFalse(transitous.requests)
+
+    def test_unknown_hometown_skips_both_trips(self):
+        match = match_data(1, "2027-01-06T20:30:00", 16)
+        match["team2"]["teamName"] = "Unknown FC"
+        transitous = FakeTransitous()
+        output, errors, _ = self.run_update([match], transitous)
+        self.assertIn("skipped: 2", output)
+        self.assertIn("Unknown hometown", errors)
+        self.assertFalse(Trip.objects.exists())
+        self.assertFalse(transitous.requests)
