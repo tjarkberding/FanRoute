@@ -2,11 +2,11 @@ from football.models import Match, Team
 
 
 class MatchMapper:
-    def get_or_create_match(self, api_data: dict) -> Match:
-        home_team = self._get_or_create_team(api_data["home_team"])
-        away_team = self._get_or_create_team(api_data["away_team"])
+    def save_match(self, api_data: dict) -> Match:
+        home_team = self._save_team(api_data["home_team"])
+        away_team = self._save_team(api_data["away_team"])
 
-        match, _ = Match.objects.get_or_create(
+        match, created = Match.objects.get_or_create(
             external_id=api_data["id"],
             defaults={
                 "home_team": home_team,
@@ -14,9 +14,12 @@ class MatchMapper:
                 "kickoff": api_data["kickoff"],
             },
         )
+        if not created:
+            match.kickoff = api_data["kickoff"]
+            match.save(update_fields=["kickoff"])
         return match
 
-    def _get_or_create_team(self, team_name: str) -> Team:
+    def _save_team(self, team_name: str) -> Team:
         team_to_city = {
             "Borussia Dortmund": "Dortmund",
             "Borussia Mönchengladbach": "Mönchengladbach",
@@ -35,11 +38,18 @@ class MatchMapper:
             "Eintracht Frankfurt": "Frankfurt am Main",
             "FC Augsburg": "Augsburg",
             "FC Bayern München": "München",
-            "Vfl Wolfsburg": "Wolfsburg",
+            "VfL Wolfsburg": "Wolfsburg",
+            "FC Schalke 04": "Gelsenkirchen",
+            "SC Paderborn 07": "Paderborn",
+            "SV 07 Elversberg": "Neunkirchen",
         }
 
-        team, _ = Team.objects.get_or_create(
+        hometown = team_to_city.get(team_name)
+        team, created = Team.objects.get_or_create(
             name=team_name,
-            defaults={"hometown": team_to_city.get(team_name, "Unknown")},
+            defaults={"hometown": hometown or "Unknown"},
         )
+        if not created and hometown and team.hometown != hometown:
+            team.hometown = hometown
+            team.save(update_fields=["hometown"])
         return team

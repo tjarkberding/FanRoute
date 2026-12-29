@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from unittest import skip
 
 from django.test import TestCase
@@ -58,14 +58,13 @@ class FootballIntegrationTestCase(TestCase):
                 self.assertIsInstance(match["id"], int)
                 self.assertIsInstance(match["home_team"], str)
                 self.assertIsInstance(match["away_team"], str)
-                self.assertIsInstance(match["kickoff"], str)
+                self.assertIsInstance(match["kickoff"], datetime)
 
                 # Verify teams are not empty
                 self.assertTrue(len(match["home_team"]) > 0)
                 self.assertTrue(len(match["away_team"]) > 0)
 
-                # Verify kickoff format (ISO 8601-like)
-                self.assertTrue(match["kickoff"].startswith("2024-08-24"))
+                self.assertEqual(match["kickoff"].date(), test_date)
 
                 print(f"✓ Integration test passed: Retrieved {len(matches)} match(es)")
                 for m in matches:

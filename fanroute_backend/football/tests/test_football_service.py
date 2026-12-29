@@ -1,9 +1,10 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch, MagicMock
 
 import requests
 from django.test import TestCase
 
+from football.services.mapper import MatchMapper
 from football.services.matches import FootballService
 
 
@@ -49,7 +50,10 @@ class FootballServiceTestCase(TestCase):
             self.assertEqual(matches[0]["id"], 1)
             self.assertEqual(matches[0]["home_team"], "Bayern München")
             self.assertEqual(matches[0]["away_team"], "Borussia Dortmund")
-            self.assertEqual(matches[0]["kickoff"], "2026-03-15T15:30:00")
+            self.assertEqual(
+                matches[0]["kickoff"],
+                datetime(2026, 3, 15, 15, 30, tzinfo=timezone(timedelta(hours=1))),
+            )
             self.assertEqual(matches[1]["id"], 2)
 
     def test_get_league_matches_returns_empty_when_no_matches_on_date(self):
@@ -145,10 +149,71 @@ class FootballServiceTestCase(TestCase):
             self.assertEqual(match["id"], 12345)
             self.assertEqual(match["home_team"], "Home Team FC")
             self.assertEqual(match["away_team"], "Away Team United")
-            self.assertEqual(match["kickoff"], "2026-03-15T20:30:00")
+            self.assertEqual(
+                match["kickoff"],
+                datetime(2026, 3, 15, 20, 30, tzinfo=timezone(timedelta(hours=1))),
+            )
 
             # Verify extra fields are not included
             self.assertNotIn("extraField", match)
+
+    def test_get_league_matches_uses_summer_time_for_kickoff(self):
+        mock_response_data = [
+            {
+                "matchID": 12345,
+                "matchDateTime": "2026-07-15T20:30:00",
+                "team1": {"teamName": "Home Team FC"},
+                "team2": {"teamName": "Away Team United"},
+            }
+        ]
+
+        with patch("football.services.matches.requests.get") as mock_get:
+            mock_get.return_value = MagicMock(json=lambda: mock_response_data)
+            mock_get.return_value.raise_for_status = lambda: None
+
+            matches = self.service.get_league_matches(date(2026, 7, 15), "bl1")
+
+        self.assertEqual(
+            matches[0]["kickoff"],
+            datetime(2026, 7, 15, 20, 30, tzinfo=timezone(timedelta(hours=2))),
+        )
+
+    def test_fetched_kickoffs_are_saved_in_utc(self):
+        test_cases = [
+            (
+                date(2027, 1, 9), "2027-01-09T15:30:00",
+                datetime(2027, 1, 9, 14, 30, tzinfo=timezone.utc),
+            ),
+            (
+                date(2026, 8, 29), "2026-08-29T15:30:00",
+                datetime(2026, 8, 29, 13, 30, tzinfo=timezone.utc),
+            ),
+        ]
+        mapper = MatchMapper()
+        for match_id, (match_date, local_kickoff, expected_kickoff) in enumerate(test_cases, 1):
+            with self.subTest(match_date=match_date):
+                response_data = [{
+                    "matchID": match_id,
+                    "matchDateTime": local_kickoff,
+                    "team1": {"teamName": "FC Bayern München"},
+                    "team2": {"teamName": "Borussia Dortmund"},
+                }]
+                with patch("football.services.matches.requests.get") as mock_get:
+                    mock_get.return_value.json.return_value = response_data
+                    match_data = self.service.get_league_matches(match_date, "bl1")[0]
+
+                match = mapper.save_match(match_data)
+                self.assertIsInstance(match.kickoff, datetime)
+                self.assertEqual(match.kickoff, expected_kickoff)
+                match.refresh_from_db()
+                self.assertEqual(match.kickoff, expected_kickoff)
+
+                saved_match = mapper.save_match(match_data)
+                self.assertEqual(saved_match.pk, match.pk)
+                self.assertIsInstance(saved_match.kickoff, datetime)
+                self.assertEqual(saved_match.kickoff, expected_kickoff)
+                saved_match.refresh_from_db()
+                self.assertEqual(saved_match.kickoff, expected_kickoff)
 
     def test_get_league_matches_handles_missing_fields_gracefully(self):
         """Test that missing fields in API response are handled (return None)."""
