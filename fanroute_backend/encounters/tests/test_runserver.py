@@ -8,6 +8,7 @@ from django.core.management import call_command
 from django.test import SimpleTestCase, override_settings
 
 
+@override_settings(FAN_TRIPS_UPDATE_ON_START=True)
 class RunserverRefreshTests(SimpleTestCase):
     def test_server_start_updates_fan_trips(self):
         updated = Event()
