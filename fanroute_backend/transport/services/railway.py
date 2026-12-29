@@ -31,6 +31,50 @@ class UnknownPlacesError(Exception):
         super().__init__(fields)
 
 
+class MalformedTransitousResponse(Exception):
+    """Transitous returned a response that cannot be used."""
+
+
+def _validate_itineraries(response: Any) -> list[dict]:
+    if not isinstance(response, dict) or not isinstance(response.get("itineraries"), list):
+        raise MalformedTransitousResponse("Missing or invalid itineraries")
+    itineraries = response["itineraries"]
+    for itinerary in itineraries:
+        if not isinstance(itinerary, dict) or not isinstance(itinerary.get("legs"), list):
+            raise MalformedTransitousResponse("Invalid itinerary legs")
+        for leg in itinerary["legs"]:
+            if not isinstance(leg, dict):
+                raise MalformedTransitousResponse("Invalid leg")
+            if leg.get("mode") == "WALK":
+                continue
+            for key in ("from", "to"):
+                place = leg.get(key)
+                if not isinstance(place, dict) or not isinstance(place.get("stopId"), str):
+                    raise MalformedTransitousResponse(f"Invalid leg {key}")
+                if place.get("parentId") is not None and not isinstance(place["parentId"], str):
+                    raise MalformedTransitousResponse(f"Invalid leg {key} parentId")
+                for coord in ("lat", "lon"):
+                    if coord in place and not isinstance(place[coord], (int, float)):
+                        raise MalformedTransitousResponse(f"Invalid leg {key} {coord}")
+            if leg.get("tripShortName") is not None and not isinstance(
+                leg["tripShortName"], str
+            ):
+                raise MalformedTransitousResponse("Invalid train name")
+            for scheduled, actual in (
+                ("scheduledStartTime", "startTime"), ("scheduledEndTime", "endTime")
+            ):
+                value = leg.get(scheduled) or leg.get(actual)
+                if not isinstance(value, str):
+                    raise MalformedTransitousResponse("Missing leg time")
+                try:
+                    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                except ValueError as exc:
+                    raise MalformedTransitousResponse("Invalid leg time") from exc
+                if parsed.utcoffset() is None:
+                    raise MalformedTransitousResponse("Leg time has no timezone")
+    return itineraries
+
+
 @dataclass(frozen=True)
 class MainStation:
     """The station a city name resolves to."""
@@ -164,7 +208,7 @@ class RailwayService:
             "detailedLegs": "false",
             "transitModes": TRANSIT_MODES,
         }
-        return self._get("/v6/plan", params).get("itineraries", [])
+        return _validate_itineraries(self._get("/v6/plan", params))
 
     def _get(self, path: str, params: dict):
         response = requests.get(

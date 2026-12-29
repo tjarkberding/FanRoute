@@ -5,7 +5,9 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 
-from transport.services.railway import BERLIN_TIME, RailwayService, UnknownPlacesError
+from transport.services.railway import (
+    BERLIN_TIME, MalformedTransitousResponse, RailwayService, UnknownPlacesError,
+)
 from api.serializers.transport import JourneySerializer
 
 
@@ -85,7 +87,7 @@ class JourneySearchView(APIView):
                 {"code": "unknown_places", "fields": exc.fields},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        except requests.RequestException:
+        except (requests.RequestException, MalformedTransitousResponse):
             return Response(
                 {"code": "timetable_unavailable"},
                 status=status.HTTP_502_BAD_GATEWAY,

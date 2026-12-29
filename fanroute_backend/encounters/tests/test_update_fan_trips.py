@@ -216,3 +216,75 @@ class UpdateFanTripsTests(TransactionTestCase):
         self.assertIn("Unknown hometown", errors)
         self.assertFalse(Trip.objects.exists())
         self.assertFalse(transitous.requests)
+
+    def test_malformed_itinerary_fails_one_trip_and_later_matches_continue(self):
+        matches = [match_data(i, "2027-01-06T20:30:00", 16) for i in range(1, 4)]
+        valid = itinerary(start="2027-01-06T12:00:00Z", end="2027-01-06T17:00:00Z")
+        self.run_update(matches, FakeTransitous([valid]))
+        trip = Trip.objects.get(match__external_id=1, direction=Trip.Direction.OUTBOUND)
+        old_ids = set(trip.journeys.values_list("pk", flat=True))
+        bad = itinerary()
+        del bad["legs"][0]["from"]
+
+        class BadFirstPlan(FakeTransitous):
+            def __call__(self, url, params=None, **kwargs):
+                result = super().__call__(url, params=params, **kwargs)
+                if url.endswith("/v6/plan") and len(self.params_for("/v6/plan")) == 1:
+                    result.json.return_value = {"itineraries": [bad]}
+                return result
+
+        transitous = BadFirstPlan()
+        output, _, _ = self.run_update(matches, transitous, force=True)
+        self.assertIn("failed: 1", output)
+        self.assertIn("updated: 5", output)
+        self.assertEqual(len(transitous.params_for("/v6/plan")), 6)
+        trip.refresh_from_db()
+        self.assertIsNone(trip.searched_at)
+        self.assertEqual(set(trip.journeys.values_list("pk", flat=True)), old_ids)
+
+    def test_missing_itineraries_preserves_options_and_retries(self):
+        matches = [match_data(2, "2027-01-06T20:30:00", 16)]
+        self.run_update(matches, FakeTransitous([itinerary(
+            start="2027-01-06T12:00:00Z", end="2027-01-06T17:00:00Z"
+        )]))
+        trip = Trip.objects.get(direction=Trip.Direction.OUTBOUND)
+        old_ids = set(trip.journeys.values_list("pk", flat=True))
+
+        class MissingItineraries(FakeTransitous):
+            def __call__(self, url, params=None, **kwargs):
+                result = super().__call__(url, params=params, **kwargs)
+                if url.endswith("/v6/plan") and params["arriveBy"] == "true":
+                    result.json.return_value = {}
+                return result
+
+        output, _, _ = self.run_update(matches, MissingItineraries(), force=True)
+        trip.refresh_from_db()
+        self.assertIn("failed: 1", output)
+        self.assertIsNone(trip.searched_at)
+        self.assertEqual(set(trip.journeys.values_list("pk", flat=True)), old_ids)
+        transitous = FakeTransitous()
+        self.run_update(matches, transitous)
+        self.assertEqual(len(transitous.params_for("/v6/plan")), 1)
+
+    def test_postponed_match_outside_selected_round_is_reconciled_without_search(self):
+        previous = [match_data(1, "2027-01-06T20:30:00", 16)]
+        self.run_update(previous, FakeTransitous([itinerary(
+            start="2027-01-06T12:00:00Z", end="2027-01-06T17:00:00Z"
+        )]))
+        postponed = match_data(1, "2027-02-02T20:30:00", 16)
+        upcoming = match_data(2, "2027-01-09T15:30:00", 17)
+        transitous = FakeTransitous()
+        _, _, urls = self.run_update([postponed, upcoming], transitous)
+        match = Match.objects.get(external_id=1)
+        self.assertEqual(match.kickoff, datetime(2027, 2, 2, 19, 30, tzinfo=timezone.utc))
+        for trip in match.trips.all():
+            self.assertEqual(trip.travel_date.isoformat(), "2027-02-02")
+            self.assertFalse(trip.journeys.exists())
+            self.assertIsNone(trip.searched_at)
+        self.assertEqual(len(urls), 1)
+        self.assertEqual(len(transitous.params_for("/v6/plan")), 2)
+
+    def test_football_timeout_changes_nothing(self):
+        with self.assertRaisesMessage(CommandError, "OpenLigaDB request failed"):
+            self.run_update([], FakeTransitous(), football_error=requests.Timeout("timed out"))
+        self.assertFalse(Match.objects.exists())

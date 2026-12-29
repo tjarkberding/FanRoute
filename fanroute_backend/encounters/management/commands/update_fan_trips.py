@@ -9,7 +9,7 @@ from encounters.services.route_matcher import update_fan_trip
 from football.services.mapper import MatchMapper
 from football.services.matches import FootballService
 from transport.models import Trip
-from transport.services.railway import UnknownPlacesError
+from transport.services.railway import MalformedTransitousResponse, UnknownPlacesError
 
 
 class Command(BaseCommand):
@@ -40,7 +40,8 @@ class Command(BaseCommand):
                     result = update_fan_trip(
                         match, direction, timezone.now(), force=options["force"]
                     )
-                except (requests.RequestException, UnknownPlacesError) as exc:
+                except (requests.RequestException, UnknownPlacesError,
+                        MalformedTransitousResponse) as exc:
                     self.stderr.write(
                         self.style.WARNING(f"Trip {match} ({direction}) failed: {exc}")
                     )

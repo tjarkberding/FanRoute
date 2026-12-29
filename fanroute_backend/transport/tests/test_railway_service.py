@@ -4,7 +4,7 @@ from unittest.mock import patch
 from django.test import TestCase
 
 from transport.models import Journey
-from transport.services.railway import RailwayService
+from transport.services.railway import MalformedTransitousResponse, RailwayService
 from transport.tests.fake_transitous import (
     FRANKFURT_HBF, MUNICH_HBF, FakeTransitous, itinerary,
 )
@@ -216,7 +216,7 @@ class GetJourneysTestCase(TestCase):
         self.assertEqual(len(result), 2)
         self.assertEqual(result, MOCK_JOURNEY_RESPONSE["itineraries"])
 
-    def test_get_journeys_returns_empty_list_when_key_missing(self):
+    def test_get_journeys_rejects_missing_itineraries(self):
         api = FakeTransitous()
 
         def side_effect(url, params=None, **kwargs):
@@ -226,9 +226,8 @@ class GetJourneysTestCase(TestCase):
             return response
 
         with patch("transport.services.railway.requests.get", side_effect=side_effect):
-            result = self.service.get_journeys("Frankfurt", "München")
-
-        self.assertEqual(result, [])
+            with self.assertRaises(MalformedTransitousResponse):
+                self.service.get_journeys("Frankfurt", "München")
 
 
 # ---------------------------------------------------------------------------
