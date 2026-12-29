@@ -27,6 +27,94 @@ class JourneyCacheTestCase(TestCase):
         with patch("transport.services.railway.requests.get", side_effect=api):
             return RailwayService().get_or_fetch_journeys(origin, destination, **kwargs)
 
+    def test_existing_journey_is_enriched_and_cache_requires_loaded_stops(self):
+        data = itinerary()
+        del data["legs"][0]["intermediateStops"]
+        api = FakeTransitous([data])
+        first = self.search(api)
+        leg = first[0].legs.get()
+        self.assertFalse(leg.stops_loaded)
+
+        data["legs"][0]["intermediateStops"] = [
+            {
+                "stopId": "feed_de:08111:123:1:2", "name": "Stuttgart",
+                "scheduledArrival": "2026-03-15T16:00:00Z",
+                "scheduledDeparture": "2026-03-15T16:02:00Z",
+                "arrival": "2026-03-15T16:05:00Z",
+            },
+            {
+                "stopId": "platform", "parentId": "de:08121:456:1:1", "name": "Ulm",
+                "scheduledDeparture": "2026-03-15T17:00:00Z",
+            },
+        ]
+        refreshed = self.search(api)
+        self.assertEqual(refreshed[0].pk, first[0].pk)
+        leg.refresh_from_db()
+        self.assertTrue(leg.stops_loaded)
+        stops = list(leg.stops.all())
+        self.assertEqual([s.station.stop_id for s in stops], ["de:08111:123", "de:08121:456"])
+        self.assertEqual([s.sequence for s in stops], [0, 1])
+        self.assertEqual(stops[0].arrival_time, utc(16))
+        self.assertEqual(stops[0].departure_time, utc(16, 2))
+        self.assertIsNone(stops[1].arrival_time)
+        self.assertEqual(stops[1].departure_time, utc(17))
+        self.search(api)
+        self.assertEqual(len(api.params_for("/v6/plan")), 2)
+
+    def test_empty_intermediate_stops_are_cacheable(self):
+        data = itinerary()
+        data["legs"][0]["intermediateStops"] = []
+        api = FakeTransitous([data])
+        journey = self.search(api)[0]
+        self.assertTrue(journey.legs.get().stops_loaded)
+        self.search(api)
+        self.assertEqual(len(api.params_for("/v6/plan")), 1)
+
+    def test_refresh_replaces_stops_and_falls_back_to_actual_times(self):
+        data = itinerary()
+        data["legs"][0]["intermediateStops"] = [
+            {"stopId": "old", "name": "Old", "scheduledArrival": "2026-03-15T16:00:00Z"}
+        ]
+        api = FakeTransitous([data])
+        first = self.search(api)[0]
+        data["legs"][0]["intermediateStops"] = [
+            {"stopId": "new", "name": "New", "arrival": "2026-03-15T17:00:00Z",
+             "departure": "2026-03-15T17:02:00Z"}
+        ]
+        refreshed = self.search(api, force_refresh=True)[0]
+        self.assertEqual(first.pk, refreshed.pk)
+        stop = refreshed.legs.get().stops.get()
+        self.assertEqual(stop.station.stop_id, "new")
+        self.assertEqual((stop.arrival_time, stop.departure_time), (utc(17), utc(17, 2)))
+
+    def test_invalid_stops_do_not_replace_cached_journey(self):
+        data = itinerary()
+        api = FakeTransitous([data])
+        journey = self.search(api)[0]
+        for invalid in (
+            None, {}, [{}], [{"stopId": "x", "scheduledArrival": "not a time"}],
+            [{"stopId": "x", "arrival": "2026-03-15T16:00:00"}],
+        ):
+            with self.subTest(invalid=invalid):
+                data["legs"][0]["intermediateStops"] = invalid
+                with self.assertRaises(MalformedTransitousResponse):
+                    self.search(api, force_refresh=True)
+        self.assertEqual(self.search(api)[0].pk, journey.pk)
+        self.assertTrue(journey.legs.get().stops_loaded)
+
+    def test_refresh_without_stop_list_preserves_previously_loaded_stops(self):
+        data = itinerary()
+        data["legs"][0]["intermediateStops"] = [
+            {"stopId": "middle", "name": "Middle", "scheduledArrival": "2026-03-15T16:00:00Z"}
+        ]
+        api = FakeTransitous([data])
+        journey = self.search(api)[0]
+        del data["legs"][0]["intermediateStops"]
+        self.search(api, force_refresh=True)
+        leg = journey.legs.get()
+        self.assertTrue(leg.stops_loaded)
+        self.assertEqual(leg.stops.get().station.stop_id, "middle")
+
     def test_journey_from_another_station_of_the_city_is_found_and_cached(self):
         # Frankfurt Hbf tief is a different station from the searched Frankfurt Hbf.
         api = FakeTransitous(three_itineraries(origin=FRANKFURT_TIEF))

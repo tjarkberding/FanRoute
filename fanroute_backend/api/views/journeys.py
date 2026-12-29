@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 import requests
+from django.db.models import prefetch_related_objects
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -93,5 +94,9 @@ class JourneySearchView(APIView):
                 status=status.HTTP_502_BAD_GATEWAY,
             )
 
+        prefetch_related_objects(
+            journeys, "origin", "destination", "legs__origin", "legs__destination",
+            "legs__stops__station",
+        )
         serializer = JourneySerializer(journeys, many=True)
         return Response({"journeys": serializer.data})

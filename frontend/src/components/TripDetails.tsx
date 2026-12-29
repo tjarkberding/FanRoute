@@ -1,6 +1,6 @@
 import { useState, type ReactNode, type RefObject } from "react";
 import { formatDay, formatTime } from "../germanTime";
-import { sharedLegIndices } from "../legSignature";
+import { legStops, sharedLegs } from "../legSignature";
 import type { Encounter, Journey, Trip } from "../types";
 import EncounterDetails, { type EncounterGroup } from "./EncounterDetails";
 
@@ -30,24 +30,37 @@ function Timetable({ journey, groups, open, onToggle }: {
   open: number | null;
   onToggle: (id: number) => void;
 }) {
-  // Per Fan group Trip, how many Encounters overlap in each interval after a timetable row.
-  // Even intervals are the Legs (2 * Leg index), odd ones the changes between them.
-  const overlaps = groups.map((group) => {
-    const intervals = Array<number>(journey.legs.length * 2).fill(0);
-    for (const encounter of group.encounters) {
-      if (!encounter.journey_ids.includes(journey.id)) continue;
-      const shared = sharedLegIndices(journey.legs, encounter.legs);
-      shared.forEach((legIndex, position) => {
-        if (position > 0) intervals[legIndex * 2 - 1]++;
-        intervals[legIndex * 2]++;
-      });
+  const matches = groups.map((group) => group.encounters
+    .filter((encounter) => encounter.journey_ids.includes(journey.id))
+    .map((encounter) => sharedLegs(journey.legs, encounter.legs))
+    .filter((match) => match.length > 0));
+  const rows = journey.legs.flatMap((leg, legIndex) => {
+    const stops = legStops(leg);
+    return stops.flatMap((stop, stopIndex) => {
+      const boundaries = matches.flat(2).filter((match) =>
+        match.legIndex === legIndex && (match.start === stopIndex || match.end === stopIndex));
+      if (stopIndex !== 0 && stopIndex !== stops.length - 1 && !boundaries.length) return [];
+      const boarding = stopIndex === 0 || boundaries.some((match) => match.start === stopIndex);
+      return [{
+        key: `${legIndex}-${stopIndex}`, legIndex, stopIndex,
+        time: (boarding ? stop.departure_time ?? stop.arrival_time : stop.arrival_time ?? stop.departure_time)!,
+        station: stop.station.name,
+        train: stopIndex === 0 ? `${leg.train_type} ${leg.train_number}` : null,
+      }];
+    });
+  });
+  // Count each Encounter in every interval it spans, including changes between Legs.
+  const overlaps = matches.map((groupMatches) => {
+    const intervals = Array<number>(rows.length).fill(0);
+    for (const match of groupMatches) {
+      const first = match[0];
+      const last = match[match.length - 1];
+      const start = rows.findIndex((row) => row.legIndex === first.legIndex && row.stopIndex === first.start);
+      const end = rows.findIndex((row) => row.legIndex === last.legIndex && row.stopIndex === last.end);
+      for (let index = start; index < end; index++) intervals[index]++;
     }
     return intervals;
   });
-  const rows = journey.legs.flatMap((leg) => [
-    { key: `${leg.id}-departure`, time: leg.departure_time, station: leg.origin.name, train: `${leg.train_type} ${leg.train_number}` },
-    { key: `${leg.id}-arrival`, time: leg.arrival_time, station: leg.destination.name, train: null },
-  ]);
 
   return (
     <ol aria-label="Fahrplan">

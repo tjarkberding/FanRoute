@@ -43,6 +43,7 @@ class Leg(models.Model):
     train_type = models.CharField(max_length=20, blank=True)
     train_number = models.CharField(max_length=50, blank=True)
     sequence = models.PositiveIntegerField(default=0)  # order within a journey
+    stops_loaded = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["journey", "sequence"]
@@ -67,6 +68,20 @@ class Leg(models.Model):
     def matches(self, other: "Leg") -> bool:
         """Check if this leg represents the same Leg as another Leg."""
         return self.identity == other.identity
+
+
+class LegStop(models.Model):
+    leg = models.ForeignKey(Leg, on_delete=models.CASCADE, related_name="stops")
+    station = models.ForeignKey(Station, on_delete=models.CASCADE, related_name="leg_stops")
+    sequence = models.PositiveIntegerField()
+    arrival_time = models.DateTimeField(null=True, blank=True)
+    departure_time = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["sequence"]
+        constraints = [
+            models.UniqueConstraint(fields=["leg", "sequence"], name="unique_leg_stop_sequence")
+        ]
 
 
 class JourneySearch(models.Model):

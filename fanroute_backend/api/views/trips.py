@@ -15,7 +15,11 @@ class TripViewSet(viewsets.ModelViewSet):
     """
 
     queryset = Trip.objects.filter(trip_type=Trip.TripType.USER).prefetch_related(
-        "journeys"
+        "journeys__origin",
+        "journeys__destination",
+        "journeys__legs__origin",
+        "journeys__legs__destination",
+        "journeys__legs__stops__station",
     )
     serializer_class = TripSerializer
 
