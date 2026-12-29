@@ -65,6 +65,21 @@ class MatchMapperTestCase(TestCase):
         self.assertEqual(Match.objects.count(), initial_match_count)
         self.assertEqual(Team.objects.count(), initial_team_count)
 
+    def test_get_or_create_match_updates_existing_kickoff(self):
+        api_data = {
+            "id": 12345,
+            "home_team": "FC Bayern München",
+            "away_team": "Borussia Dortmund",
+            "kickoff": "2026-03-15T15:30:00+01:00",
+        }
+        self.mapper.get_or_create_match(api_data)
+
+        api_data["kickoff"] = "2026-03-16T20:30:00+01:00"
+        match = self.mapper.get_or_create_match(api_data)
+        match.refresh_from_db()
+
+        self.assertEqual(match.kickoff.isoformat(), "2026-03-16T19:30:00+00:00")
+
     def test_get_or_create_match_accesses_location_via_home_team(self):
         """Test that match location can be accessed via home_team.hometown."""
         api_data = {
@@ -92,6 +107,10 @@ class MatchMapperTestCase(TestCase):
             ("RB Leipzig", "Leipzig"),
             ("Bayer 04 Leverkusen", "Leverkusen"),
             ("Eintracht Frankfurt", "Frankfurt am Main"),
+            ("VfL Wolfsburg", "Wolfsburg"),
+            ("FC Schalke 04", "Gelsenkirchen"),
+            ("SC Paderborn 07", "Paderborn"),
+            ("SV 07 Elversberg", "Neunkirchen"),
         ]
 
         for team_name, expected_city in test_cases:
@@ -106,6 +125,20 @@ class MatchMapperTestCase(TestCase):
 
         self.assertEqual(team.name, "Unknown Football Club")
         self.assertEqual(team.hometown, "Unknown")
+
+    def test_get_or_create_team_corrects_saved_hometown(self):
+        Team.objects.create(name="FC Schalke 04", hometown="Unknown")
+
+        team = self.mapper._get_or_create_team("FC Schalke 04")
+
+        self.assertEqual(team.hometown, "Gelsenkirchen")
+
+    def test_get_or_create_team_preserves_known_hometown_when_unmapped(self):
+        Team.objects.create(name="Unknown Football Club", hometown="Known City")
+
+        team = self.mapper._get_or_create_team("Unknown Football Club")
+
+        self.assertEqual(team.hometown, "Known City")
 
     def test_get_or_create_team_idempotent(self):
         """Test that calling get_or_create_team multiple times returns same team."""
@@ -179,7 +212,10 @@ class MatchMapperTestCase(TestCase):
             "Eintracht Frankfurt",
             "FC Augsburg",
             "FC Bayern München",
-            "Vfl Wolfsburg",
+            "VfL Wolfsburg",
+            "FC Schalke 04",
+            "SC Paderborn 07",
+            "SV 07 Elversberg",
         ]
 
         for team_name in team_names:

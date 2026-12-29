@@ -21,11 +21,15 @@ A **Journey** that a **Trip** might take. The options of a Trip are alternatives
 **Fan group**:
 The away team's supporters travelling to one match.
 
+**Matchday**:
+A league's official round of matches (German: Spieltag). It can span several days and can fall midweek. The next Matchday is the earliest one that still has a match to be played.
+_Avoid_: Game day
+
 **Encounter**:
 A possible meeting between a **Trip** and a **Fan group's** Trip on one **Shared stretch**. It is counted once per Fan group and stretch, however many **Journey options** include it.
 
 **Shared stretch**:
-One or more consecutive **Legs** that two **Trips** both might ride.
+The longest part of a ride that two **Trips** both might take on the same vehicles. It covers one or more consecutive **Legs**, and may begin or end partway through a Leg when one side boards or alights at a stop in between.
 _Avoid_: Shared segment, shared travel segment, run
 
 **Coverage**:

@@ -1,4 +1,5 @@
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 import requests
 
 class FootballService:
@@ -36,11 +37,14 @@ class FootballService:
         for match in matches:
             match_datetime_str = match.get("matchDateTime", "")
             if match_datetime_str.startswith(match_date.isoformat()):
+                kickoff = datetime.fromisoformat(match_datetime_str)
+                if kickoff.tzinfo is None:
+                    kickoff = kickoff.replace(tzinfo=ZoneInfo("Europe/Berlin"))
                 filtered_matches.append({
                     "id": match.get("matchID"),
                     "home_team": match.get("team1", {}).get("teamName"),
                     "away_team": match.get("team2", {}).get("teamName"),
-                    "kickoff": match_datetime_str
+                    "kickoff": kickoff.isoformat()
                 })
         
         return filtered_matches

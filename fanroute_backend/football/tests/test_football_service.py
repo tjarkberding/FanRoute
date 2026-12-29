@@ -49,7 +49,7 @@ class FootballServiceTestCase(TestCase):
             self.assertEqual(matches[0]["id"], 1)
             self.assertEqual(matches[0]["home_team"], "Bayern München")
             self.assertEqual(matches[0]["away_team"], "Borussia Dortmund")
-            self.assertEqual(matches[0]["kickoff"], "2026-03-15T15:30:00")
+            self.assertEqual(matches[0]["kickoff"], "2026-03-15T15:30:00+01:00")
             self.assertEqual(matches[1]["id"], 2)
 
     def test_get_league_matches_returns_empty_when_no_matches_on_date(self):
@@ -145,10 +145,28 @@ class FootballServiceTestCase(TestCase):
             self.assertEqual(match["id"], 12345)
             self.assertEqual(match["home_team"], "Home Team FC")
             self.assertEqual(match["away_team"], "Away Team United")
-            self.assertEqual(match["kickoff"], "2026-03-15T20:30:00")
+            self.assertEqual(match["kickoff"], "2026-03-15T20:30:00+01:00")
 
             # Verify extra fields are not included
             self.assertNotIn("extraField", match)
+
+    def test_get_league_matches_uses_summer_time_for_kickoff(self):
+        mock_response_data = [
+            {
+                "matchID": 12345,
+                "matchDateTime": "2026-07-15T20:30:00",
+                "team1": {"teamName": "Home Team FC"},
+                "team2": {"teamName": "Away Team United"},
+            }
+        ]
+
+        with patch("football.services.matches.requests.get") as mock_get:
+            mock_get.return_value = MagicMock(json=lambda: mock_response_data)
+            mock_get.return_value.raise_for_status = lambda: None
+
+            matches = self.service.get_league_matches(date(2026, 7, 15), "bl1")
+
+        self.assertEqual(matches[0]["kickoff"], "2026-07-15T20:30:00+02:00")
 
     def test_get_league_matches_handles_missing_fields_gracefully(self):
         """Test that missing fields in API response are handled (return None)."""
