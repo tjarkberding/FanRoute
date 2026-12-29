@@ -6,6 +6,7 @@ from .transport import LegSerializer
 class EncounterTripSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     trip_type = serializers.CharField()
+    direction = serializers.CharField()
     team_name = serializers.SerializerMethodField()
     origin = serializers.CharField()
     destination = serializers.CharField()

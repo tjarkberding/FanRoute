@@ -104,6 +104,7 @@ class EncounterEndpointTests(TestCase):
         self.assertEqual(result["other_trip"], {
             "id": self.away_trip.id,
             "trip_type": "AWAY",
+            "direction": "OUTBOUND",
             "team_name": "Berlin",
             "origin": "Berlin",
             "destination": "Hamburg",
@@ -122,6 +123,33 @@ class EncounterEndpointTests(TestCase):
         self.assertEqual(options[0]["legs"][0]["id"], included_leg.id)
         self.assertEqual(options[1]["legs"][0]["id"], excluded_leg.id)
         self.assertEqual(options[0]["departure_time"], result["legs"][0]["departure_time"])
+
+    def test_return_and_outbound_fan_trips_on_same_train_are_distinct(self):
+        user_journey, _ = self.make_journey("123")
+        outbound_journey, _ = self.make_journey("123")
+        return_journey, _ = self.make_journey("123")
+        self.user_trip.origin, self.user_trip.destination = "Hamburg", "Berlin"
+        self.user_trip.save()
+        self.user_trip.journeys.add(user_journey)
+        self.away_trip.journeys.add(outbound_journey)
+        home_trip = Trip.objects.create(
+            trip_type=Trip.TripType.AWAY,
+            direction=Trip.Direction.RETURN,
+            match=self.away_trip.match,
+            origin="Hamburg",
+            destination="Berlin",
+            travel_date=self.departure.date(),
+        )
+        home_trip.journeys.add(return_journey)
+
+        response = self.client.get(f"/api/trips/{self.user_trip.id}/encounters/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            {(item["other_trip"]["id"], item["other_trip"]["direction"])
+             for item in response.json()["encounters"]},
+            {(self.away_trip.id, "OUTBOUND"), (home_trip.id, "RETURN")},
+        )
 
     @patch("api.views.trips.find_encounters_for_trip", return_value=[])
     def test_returns_empty_list(self, finder):
