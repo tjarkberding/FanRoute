@@ -4,7 +4,11 @@ import { stretchStart } from "../legSignature";
 import type { Encounter, Journey, Trip } from "../types";
 import EncounterDetails, { type EncounterGroup } from "./EncounterDetails";
 
-const colours = ["#be123c", "#92400e", "#0f766e", "#6d28d9", "#0369a1"];
+const colours = [
+  "#be123c", "#92400e", "#0f766e", "#6d28d9", "#0369a1", "#9d174d",
+  "#3f6212", "#4338ca", "#a21caf", "#0e7490", "#b91c1c", "#854d0e",
+  "#047857", "#7e22ce", "#1d4ed8", "#9a3412", "#4d7c0f", "#475569",
+];
 
 function groupEncounters(encounters: Encounter[]): EncounterGroup[] {
   const groups = new Map<number, EncounterGroup>();
@@ -54,7 +58,7 @@ function Timetable({ journey, groups, open, onToggle }: {
             <span className="font-medium text-slate-900">{row.station}</span>
             {row.train && <span className="block text-sm text-slate-600">{row.train}</span>}
           </div>
-          <div aria-hidden="true" className="flex shrink-0" style={{ width: `${Math.min(groups.length * 24, 120)}px`, maxWidth: "40%" }}>
+          <div aria-hidden="true" className="flex shrink-0" style={{ width: `${groups.length * 24}px`, maxWidth: "45%" }}>
             {groups.map((group, groupIndex) => {
               const before = index ? counts[groupIndex][index - 1] : 0;
               const after = counts[groupIndex][index];
@@ -63,14 +67,14 @@ function Timetable({ journey, groups, open, onToggle }: {
               const to = Math.min(after || before, 3) * 3;
               return (
                 <button key={group.trip.id} type="button" tabIndex={-1} onClick={() => onToggle(group.trip.id)}
-                  className={`relative min-w-0 flex-1 ${open !== null && open !== group.trip.id ? "opacity-30" : ""}`}>
+                  className={`relative min-w-0 flex-1 [container-type:inline-size] ${open !== null && open !== group.trip.id ? "opacity-30" : ""}`}>
                   {after > 0 && (
                     <svg className="absolute top-3 left-0 h-full w-full" viewBox="0 0 24 100" preserveAspectRatio="none">
                       <path fill={group.colour} d={`M ${12 - from} 0 C ${12 - from} 16 ${12 - to} 16 ${12 - to} 32 V 100 H ${12 + to} V 32 C ${12 + to} 16 ${12 + from} 16 ${12 + from} 0 Z`} />
                     </svg>
                   )}
                   {!before && (
-                    <span style={{ backgroundColor: group.colour }} className="absolute top-0 left-1/2 z-10 grid size-6 -translate-x-1/2 place-items-center rounded-full text-xs font-bold text-white">
+                    <span style={{ backgroundColor: group.colour, fontSize: "clamp(7px, 50cqw, 12px)" }} className="absolute top-0 left-1/2 z-10 grid aspect-square w-full max-w-6 -translate-x-1/2 place-items-center rounded-full font-bold text-white">
                       {group.number}
                     </span>
                   )}

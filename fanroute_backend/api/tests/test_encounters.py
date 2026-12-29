@@ -125,6 +125,7 @@ class EncounterEndpointTests(TestCase):
         self.assertEqual(options[0]["departure_time"], result["legs"][0]["departure_time"])
 
     def test_return_and_outbound_fan_trips_on_same_train_are_distinct(self):
+        self.origin, self.destination = self.destination, self.origin
         user_journey, _ = self.make_journey("123")
         outbound_journey, _ = self.make_journey("123")
         return_journey, _ = self.make_journey("123")

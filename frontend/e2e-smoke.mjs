@@ -66,6 +66,7 @@ try {
     let deleteFails = false;
     let deleteMissing = false;
     let groupedEncounters = false;
+    let manyGroups = false;
     let noEncounters = false;
     let nextTripId = 4;
     const deletedTripIds = [];
@@ -95,6 +96,11 @@ try {
     });
     await page.route("**/api/trips/*/encounters/", (route) => {
       if (noEncounters) return route.fulfill({ json: { encounters: [] } });
+      if (manyGroups) {
+        return route.fulfill({ json: { encounters: Array.from({ length: 12 }, (_, i) => ({
+          ...encounter, other_trip: { ...encounter.other_trip, id: 20 + i },
+        })) } });
+      }
       if (groupedEncounters) {
         const options = Array.from({ length: 15 }, (_, i) => ({
           id: 100 + i, departure_time: `2026-10-10T${String(6 + Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}:00+02:00`,
@@ -344,8 +350,22 @@ try {
       true,
       "The Trip with an open Encounter fits a phone screen",
     );
-    await page.setViewportSize({ width: 1280, height: 900 });
     groupedEncounters = false;
+    manyGroups = true;
+    await page.reload();
+    await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).click();
+    await page.getByText("12 mögliche Begegnungen:").waitFor();
+    const markers = await rows(0).nth(2).locator("button > span").evaluateAll((elements) =>
+      elements.map((element) => {
+        const { left, right, width } = element.getBoundingClientRect();
+        return { left, right, width };
+      }),
+    );
+    assert.equal(markers.length, 12);
+    assert.ok(markers.every((marker, index) => marker.width > 0 && (!index || markers[index - 1].right <= marker.left + 0.1)), "Crowded line numbers do not overlap");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    manyGroups = false;
+    await page.setViewportSize({ width: 1280, height: 900 });
     noEncounters = true;
     await page.reload();
     await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).click();
