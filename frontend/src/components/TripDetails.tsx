@@ -1,38 +1,87 @@
-import type { ReactNode, RefObject } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import { formatDay, formatTime } from "../germanTime";
-import { legSignature, stretchStart } from "../legSignature";
+import { stretchStart } from "../legSignature";
 import type { Encounter, Journey, Trip } from "../types";
-import EncounterDetails from "./EncounterDetails";
+import EncounterDetails, { type EncounterGroup } from "./EncounterDetails";
 
-function Timetable({ journey, encounters }: { journey: Journey; encounters: Encounter[] }) {
-  const encountersWithStart = encounters.map((encounter) => ({
-    encounter,
-    start: stretchStart(journey.legs, encounter.legs),
-  }));
+const colours = ["#be123c", "#92400e", "#0f766e", "#6d28d9", "#0369a1"];
+
+function groupEncounters(encounters: Encounter[]): EncounterGroup[] {
+  const groups = new Map<number, EncounterGroup>();
+  for (const encounter of encounters) {
+    let group = groups.get(encounter.other_trip.id);
+    if (!group) {
+      const number = groups.size + 1;
+      group = { trip: encounter.other_trip, encounters: [], number, colour: colours[(number - 1) % colours.length] };
+      groups.set(encounter.other_trip.id, group);
+    }
+    group.encounters.push(encounter);
+  }
+  return [...groups.values()];
+}
+
+function Timetable({ journey, groups, open, onToggle }: {
+  journey: Journey;
+  groups: EncounterGroup[];
+  open: number | null;
+  onToggle: (id: number) => void;
+}) {
+  const counts = groups.map((group) => {
+    const intervals = Array<number>(journey.legs.length * 2).fill(0);
+    for (const encounter of group.encounters) {
+      if (!encounter.journey_ids.includes(journey.id)) continue;
+      const start = stretchStart(journey.legs, encounter.legs);
+      if (start < 0) continue;
+      for (let i = start * 2; i <= (start + encounter.legs.length - 1) * 2; i++) {
+        intervals[i]++;
+      }
+    }
+    return intervals;
+  });
+  const rows = journey.legs.flatMap((leg) => [
+    { key: `${leg.id}-departure`, time: leg.departure_time, station: leg.origin.name, train: `${leg.train_type} ${leg.train_number}` },
+    { key: `${leg.id}-arrival`, time: leg.arrival_time, station: leg.destination.name, train: null },
+  ]);
 
   return (
     <ol aria-label="Fahrplan">
-      {journey.legs.map((leg, index) => (
-        <li key={leg.id} className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-4">
-          <span className="font-medium tabular-nums text-slate-900">
-            {formatTime(leg.departure_time)}
+      {rows.map((row, index) => (
+        <li key={row.key} className={`flex gap-3 ${row.train ? "min-h-16" : "min-h-10"}`}>
+          <span className="w-12 shrink-0 font-medium tabular-nums text-slate-900">
+            {formatTime(row.time)}
           </span>
-          <span className="font-medium text-slate-900">{leg.origin.name}</span>
-          <div className="col-start-2 my-1 border-l-4 border-indigo-400 py-2 pl-4">
-            <p className="text-sm text-slate-600">
-              {leg.train_type} {leg.train_number}
-            </p>
-            {encountersWithStart
-              .filter(({ start }) => start === index)
-              .map(({ encounter }) => (
-                <EncounterDetails
-                  key={JSON.stringify([encounter.other_trip.id, encounter.legs.map(legSignature)])}
-                  encounter={encounter}
-                />
-              ))}
+          <div className="min-w-0 flex-1 border-l-4 border-indigo-400 pl-3">
+            <span className="font-medium text-slate-900">{row.station}</span>
+            {row.train && <span className="block text-sm text-slate-600">{row.train}</span>}
           </div>
-          <span className="mb-3 tabular-nums text-slate-600">{formatTime(leg.arrival_time)}</span>
-          <span className="mb-3 text-slate-600">{leg.destination.name}</span>
+          <div aria-hidden="true" className="flex shrink-0" style={{ width: `${Math.min(groups.length * 24, 120)}px`, maxWidth: "40%" }}>
+            {groups.map((group, groupIndex) => {
+              const before = index ? counts[groupIndex][index - 1] : 0;
+              const after = counts[groupIndex][index];
+              if (!before && !after) return <span key={group.trip.id} className="flex-1" />;
+              const from = Math.min(before || after, 3) * 3;
+              const to = Math.min(after || before, 3) * 3;
+              return (
+                <button key={group.trip.id} type="button" tabIndex={-1} onClick={() => onToggle(group.trip.id)}
+                  className={`relative min-w-0 flex-1 ${open !== null && open !== group.trip.id ? "opacity-30" : ""}`}>
+                  {after > 0 && (
+                    <svg className="absolute top-3 left-0 h-full w-full" viewBox="0 0 24 100" preserveAspectRatio="none">
+                      <path fill={group.colour} d={`M ${12 - from} 0 C ${12 - from} 16 ${12 - to} 16 ${12 - to} 32 V 100 H ${12 + to} V 32 C ${12 + to} 16 ${12 + from} 16 ${12 + from} 0 Z`} />
+                    </svg>
+                  )}
+                  {!before && (
+                    <span style={{ backgroundColor: group.colour }} className="absolute top-0 left-1/2 z-10 grid size-6 -translate-x-1/2 place-items-center rounded-full text-xs font-bold text-white">
+                      {group.number}
+                    </span>
+                  )}
+                  {!after && before > 0 && (
+                    <span style={{ backgroundColor: group.colour, width: `${to * 2}px`, maxWidth: "100%", height: `${to}px` }}
+                      className="absolute top-3 left-1/2 -translate-x-1/2 rounded-b-full" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </li>
       ))}
     </ol>
@@ -66,6 +115,7 @@ export default function TripDetails({
   deleting,
   confirmation,
 }: TripDetailsProps) {
+  const [openGroup, setOpenGroup] = useState<number | null>(null);
   if (!trip) {
     return (
       <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-slate-500">
@@ -73,6 +123,9 @@ export default function TripDetails({
       </div>
     );
   }
+
+  const groups = groupEncounters(encounters ?? []);
+  const toggleGroup = (id: number) => setOpenGroup((open) => open === id ? null : id);
 
   return (
     <section>
@@ -111,9 +164,16 @@ export default function TripDetails({
           {trip.journeys.length > 1 && (
             <h3 className="mb-2 text-sm font-medium text-slate-600">Reiseoption {index + 1}</h3>
           )}
-          <Timetable journey={journey} encounters={encounters ?? []} />
+          <Timetable journey={journey} groups={groups} open={openGroup} onToggle={toggleGroup} />
         </div>
       ))}
+      {groups.length > 0 && (
+        <ul aria-label="Begegnungen" className="mt-3 divide-y divide-slate-200 border-y border-slate-200">
+          {groups.map((group) => (
+            <EncounterDetails key={group.trip.id} group={group} open={openGroup === group.trip.id} onToggle={() => toggleGroup(group.trip.id)} />
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

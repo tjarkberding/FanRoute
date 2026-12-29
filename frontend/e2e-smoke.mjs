@@ -35,7 +35,7 @@ const upcomingJourney = journey(91, [
   leg(92, frankfurt, stuttgart, "2026-10-10T00:45:00+02:00", "2026-10-10T01:55:00+02:00", "789", 0),
 ]);
 const encounter = {
-  other_trip: { id: 20, trip_type: "AWAY", team_name: "Stuttgart", origin: "Frankfurt", destination: "Stuttgart" },
+  other_trip: { id: 20, trip_type: "AWAY", direction: "OUTBOUND", team_name: "Stuttgart", origin: "Frankfurt", destination: "Stuttgart" },
   legs: [sharedLeg], journey_ids: [10, 11],
   fan_options: [
     { id: 30, departure_time: firstLeg.departure_time, legs: [{ ...firstLeg, id: 31 }, { ...sharedLeg, id: 35, departure_time: "2026-10-10T09:10:00.000001+02:00" }, { ...sharedLeg, id: 38, train_type: "IC" }, { ...sharedLeg, id: 32 }], includes_stretch: true },
@@ -65,6 +65,8 @@ try {
     let deleteGate = Promise.resolve();
     let deleteFails = false;
     let deleteMissing = false;
+    let groupedEncounters = false;
+    let noEncounters = false;
     let nextTripId = 4;
     const deletedTripIds = [];
     const deleteRequests = [];
@@ -92,6 +94,20 @@ try {
       return route.fulfill({ status: 204 });
     });
     await page.route("**/api/trips/*/encounters/", (route) => {
+      if (noEncounters) return route.fulfill({ json: { encounters: [] } });
+      if (groupedEncounters) {
+        const options = Array.from({ length: 15 }, (_, i) => ({
+          id: 100 + i, departure_time: `2026-10-10T${String(6 + Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}:00+02:00`,
+          legs: [firstLeg, sharedLeg], includes_stretch: i < 3,
+        }));
+        return route.fulfill({ json: { encounters: [
+          { ...encounter, legs: [firstLeg, sharedLeg], fan_options: options, coverage: { included: 3, total: 15 } },
+          { ...encounter, legs: [sharedLeg], fan_options: options.map((o, i) => ({ ...o, includes_stretch: i < 5 })), coverage: { included: 5, total: 15 } },
+          { ...encounter, legs: [sharedLeg], fan_options: options.map((o, i) => ({ ...o, includes_stretch: i < 6 })), coverage: { included: 6, total: 15 } },
+          { ...encounter, legs: [sharedLeg], fan_options: options.map((o, i) => ({ ...o, includes_stretch: i < 7 })), coverage: { included: 7, total: 15 } },
+          { ...encounter, other_trip: { ...encounter.other_trip, id: 21, direction: "RETURN", origin: "Stuttgart", destination: "Frankfurt" }, fan_options: options, coverage: { included: 3, total: 15 } },
+        ] } });
+      }
       if (route.request().url().includes("/4/encounters/")) {
         return route.fulfill({ json: { encounters: [savedEncounter] } });
       }
@@ -284,36 +300,43 @@ try {
     assert.equal(await timetables.count(), 3);
     assert.equal(await page.getByText(/^Reiseoption \d$/).count(), 3);
     const rows = (index) => timetables.nth(index).locator(":scope > li");
-    assert.match(await rows(0).nth(0).innerText(), /08:00\s+Frankfurt\s+ICE 123\s+09:00\s+Mannheim/);
-    // The Encounter sits on the Leg where it starts, in every option that has it.
-    assert.equal(await rows(0).nth(0).locator("details").count(), 0);
-    assert.equal(await rows(0).nth(1).getByText("Fans von Stuttgart bis Stuttgart").count(), 1);
-    assert.equal(await rows(1).nth(1).getByText("Fans von Stuttgart").count(), 1);
-    assert.equal(await timetables.nth(2).locator("details").count(), 0);
-
-    const encounterDetails = rows(0).nth(1).locator("details").first();
-    assert.equal(await encounterDetails.getAttribute("open"), null);
-    await encounterDetails.locator(":scope > summary").click();
-    assert.match(await encounterDetails.innerText(), /Frankfurt → Stuttgart/);
-    assert.match(await encounterDetails.innerText(), /2 von 3 Fan-Reiseoptionen enthalten diese Strecke\./);
-    const options = encounterDetails.locator("details");
-    const summaries = await options.locator(":scope > summary").allInnerTexts();
-    assert.equal(summaries.length, 3);
-    assert.match(summaries[0], /07:00 – 10:00\s+mit gemeinsamer Strecke/);
-    assert.match(summaries[1], /08:00 – 10:00\s+mit gemeinsamer Strecke/);
-    assert.match(summaries[2], /11:00 – 12:00\s+ohne gemeinsame Strecke/);
-    assert.deepEqual(
-      await options.evaluateAll((elements) => elements.map((element) => element.open)),
-      [true, false, false],
-      "The first option that includes the stretch is open",
-    );
-    await options.nth(1).locator("summary").click();
-    const optionLegs = options.nth(1).locator("li");
+    assert.match(await rows(0).nth(0).innerText(), /08:00\s+Frankfurt\s+ICE 123/);
+    assert.match(await rows(0).nth(1).innerText(), /09:00\s+Mannheim/);
+    const encounterDetails = page.getByRole("list", { name: "Begegnungen" }).getByRole("listitem").first();
+    const groupButton = encounterDetails.getByRole("button", { name: /Fans von Stuttgart/ });
+    assert.equal(await groupButton.getAttribute("aria-expanded"), "false");
+    await groupButton.focus();
+    await page.keyboard.press("Enter");
+    assert.match(await encounterDetails.innerText(), /Hinfahrt Frankfurt → Stuttgart/);
+    assert.match(await encounterDetails.innerText(), /2 von 3/);
+    const options = encounterDetails.getByRole("group", { name: "Abfahrten der Fans" }).getByRole("button");
+    assert.equal(await options.count(), 3);
+    assert.equal(await options.nth(0).getAttribute("aria-pressed"), "true");
+    await options.nth(1).click();
+    const optionLegs = encounterDetails.getByRole("list", { name: "Fahrt der Fans" }).getByRole("listitem");
     const marked = await optionLegs.allInnerTexts()
       .then((texts) => texts.map((text) => text.includes("Gemeinsame Strecke")));
     assert.deepEqual(marked, [false, false, false, true]);
-    await options.nth(2).locator("summary").click();
-    assert.equal(await options.nth(2).getByText("Gemeinsame Strecke", { exact: true }).count(), 0);
+    await options.nth(2).click();
+    assert.equal(await encounterDetails.getByText("Gemeinsame Strecke", { exact: true }).count(), 0);
+
+    groupedEncounters = true;
+    await page.reload();
+    await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).click();
+    await page.getByText("5 mögliche Begegnungen:").waitFor();
+    const groups = page.getByRole("list", { name: "Begegnungen" }).locator(":scope > li");
+    assert.equal(await groups.count(), 2);
+    assert.match(await groups.nth(0).innerText(), /Hinfahrt.*ab Frankfurt bis Stuttgart.*3 von 15.*ab Mannheim bis Stuttgart.*5 von 15.*6 von 15.*7 von 15/s);
+    assert.match(await groups.nth(1).innerText(), /Rückfahrt Stuttgart → Frankfurt/);
+    const firstLane = (row) => rows(0).nth(row).locator("button").first();
+    assert.match(await firstLane(0).locator("path").getAttribute("d"), /^M 9 0 .* 9 32/);
+    assert.match(await firstLane(1).locator("path").getAttribute("d"), /^M 9 0 /, "Line continues across the change");
+    assert.match(await firstLane(2).locator("path").getAttribute("d"), /^M 9 0 .* 3 32/, "Overlaps taper to the maximum thickness");
+    await groups.nth(0).getByRole("button", { name: /Fans von Stuttgart/ }).click();
+    assert.equal(await groups.nth(0).getByRole("group", { name: "Abfahrten der Fans" }).getByRole("button").count(), 15);
+    assert.equal(await rows(0).nth(2).locator("button").nth(1).evaluate((el) => el.classList.contains("opacity-30")), true);
+    await rows(0).nth(2).locator("button").nth(1).click();
+    assert.equal(await groups.nth(1).getByRole("button", { name: /Fans von Stuttgart/ }).getAttribute("aria-expanded"), "true");
 
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(
@@ -322,6 +345,15 @@ try {
       "The Trip with an open Encounter fits a phone screen",
     );
     await page.setViewportSize({ width: 1280, height: 900 });
+    groupedEncounters = false;
+    noEncounters = true;
+    await page.reload();
+    await page.getByRole("button", { name: /Frankfurt → Stuttgart/ }).click();
+    await page.getByText("Keine Begegnungen für diese Fahrt gefunden.").waitFor();
+    assert.equal(await timetables.count(), 3);
+    assert.equal(await timetables.locator("svg path").count(), 0);
+    assert.equal(await page.getByRole("list", { name: "Begegnungen" }).count(), 0);
+    noEncounters = false;
 
     // Deletion is available only in the selected Trip's details.
     await page.reload();
@@ -376,8 +408,8 @@ try {
     await page.getByRole("button", { name: /Frankfurt → München/ }).last().click();
     await page.getByText("1 mögliche Begegnung:").waitFor();
     assert.equal(await timetables.count(), 2);
-    assert.equal(await timetables.nth(0).locator(":scope > li > div > details").count(), 1);
-    assert.equal(await timetables.nth(1).locator("details").count(), 0);
+    assert.equal(await timetables.nth(0).locator("button svg path").count(), 1);
+    assert.equal(await timetables.nth(1).locator("button svg path").count(), 0);
 
     // Older Trips with no Journey option still display, and so does a failed load.
     mockTrips = [trip(5, []), ...trips];
@@ -421,11 +453,11 @@ try {
     saveFails = false;
     savedRequests.length = 0;
     await save.click();
-    await page.getByText("Fans von Stuttgart bis Stuttgart").waitFor();
+    await page.getByRole("button", { name: /Fans von Stuttgart/ }).waitFor();
     assert.deepEqual(savedRequests, [{ journey_id: 90 }]);
     assert.equal(await timetables.count(), 1);
     assert.equal(await page.getByText(/^Reiseoption \d$/).count(), 0);
-    assert.equal(await rows(0).nth(1).locator("details").count(), 4);
+    assert.equal(await page.getByRole("list", { name: "Begegnungen" }).locator(":scope > li").count(), 1);
     assert.equal(await results.count(), 0);
     const tripButtons = page.getByRole("button", { name: /2026-10-/ });
     assert.equal(await tripButtons.count(), 4);
@@ -561,13 +593,12 @@ try {
     await page.goto(BASE_URL);
     await page.getByRole("button", { name: /Frankfurt → München/ }).first().click();
     await page.getByText("2 mögliche Begegnungen:").waitFor();
-    await page.getByText("Fans von Stuttgart bis München Hbf").waitFor();
-    await page.getByText("Fans von Dortmund bis München Hbf").waitFor();
-    const encounterDetails = page.getByRole("list", { name: "Fahrplan" }).locator("li > div > details").first();
-    assert.equal(await encounterDetails.getAttribute("open"), null);
-    await encounterDetails.locator(":scope > summary").click();
-    assert.equal(await encounterDetails.getByText("1 von 1 Fan-Reiseoptionen", { exact: false }).count(), 1);
-    assert.equal(await encounterDetails.getByText("Gemeinsame Strecke", { exact: true }).count(), 1);
+    const encounterDetails = page.getByRole("list", { name: "Begegnungen" }).locator(":scope > li").first();
+    const groupButton = encounterDetails.getByRole("button", { name: /Fans von/ });
+    assert.equal(await groupButton.getAttribute("aria-expanded"), "false");
+    await groupButton.click();
+    assert.match(await encounterDetails.innerText(), /1 von 1/);
+    assert.ok(await encounterDetails.getByText("Gemeinsame Strecke", { exact: true }).count() >= 1);
   }
   console.log("Smoke test passed!");
 } finally {

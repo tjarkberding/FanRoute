@@ -53,6 +53,7 @@ export interface Trip {
 export interface OtherTrip {
   id: number;
   trip_type: "AWAY" | "USER";
+  direction: "OUTBOUND" | "RETURN";
   team_name: string | null;
   origin: string;
   destination: string;
