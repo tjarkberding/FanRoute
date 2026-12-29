@@ -42,7 +42,7 @@ export const changes = (legs: RideLeg[]) =>
   legs.length === 1 ? "direkt" : `${legs.length - 1} ${legs.length === 2 ? "Umstieg" : "Umstiege"}`;
 
 /** An option's Legs. The shared part names its own stations when it is only part of the ride. */
-export function OptionLegs({ option, group }: { option: RideOption; group: FanTrip }) {
+export function OptionLegs({ option, group, accent = "#be123c" }: { option: RideOption; group: FanTrip; accent?: string }) {
   const stretch = sharedBy(option, group)?.legs ?? [];
   const start = stretch.length ? locate(option.legs, stretch) : -1;
   return (
@@ -51,9 +51,9 @@ export function OptionLegs({ option, group }: { option: RideOption; group: FanTr
         const part = start >= 0 ? stretch[i - start] : undefined;
         const partial = part && (part.origin.id !== leg.origin.id || part.destination.id !== leg.destination.id);
         return (
-          <li key={leg.id} className={`border-l-4 py-1 pl-3 ${part ? "border-rose-500 bg-white" : "border-slate-300"}`}>
+          <li key={leg.id} style={part && { borderColor: accent }} className={`border-l-4 py-1 pl-3 ${part ? "bg-white" : "border-slate-300"}`}>
             <strong className="text-slate-800">{leg.train_type} {leg.train_number}</strong>
-            {part && <span className="text-rose-800"> · {partial
+            {part && <span style={{ color: accent }}> · {partial
               ? `gemeinsam ${part.origin.name} → ${part.destination.name}` : "gemeinsame Strecke"}</span>}
             <span className="block text-slate-700">{formatTime(leg.departure_time)} {leg.origin.name}</span>
             <span className="block text-slate-700">{formatTime(leg.arrival_time)} {leg.destination.name}</span>

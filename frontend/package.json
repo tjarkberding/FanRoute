@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "prototype": "vite --open /?variant=D",
+    "prototype": "vite --open /?variant=F",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "smoke": "node scripts/run-smoke.mjs",
