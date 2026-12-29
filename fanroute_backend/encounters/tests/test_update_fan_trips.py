@@ -128,6 +128,42 @@ class UpdateFanTripsTests(TransactionTestCase):
             datetime(2027, 1, 7).date()
         })
 
+    def test_return_window_uses_elapsed_time_across_spring_clock_change(self):
+        transitous = FakeTransitous([itinerary(
+            start="2027-03-28T02:00:00Z", end="2027-03-28T05:00:00Z"
+        )])
+        self.run_update(
+            [match_data(2, "2027-03-27T20:30:00", 26)], transitous,
+            now=datetime(2027, 3, 26, tzinfo=timezone.utc),
+        )
+        self.assertEqual(Trip.objects.get(direction=Trip.Direction.RETURN).journeys.count(), 1)
+
+    def test_search_age_starts_when_request_finishes(self):
+        start = self.now
+        finished = start + timedelta(minutes=10)
+        transitous = FakeTransitous()
+        football = MagicMock()
+        football.json.return_value = [match_data(2, "2027-01-06T20:30:00", 16)]
+
+        def request(url, **kwargs):
+            if "openligadb" in url:
+                return football
+            result = transitous(url, **kwargs)
+            if url.endswith("/v6/plan"):
+                clock.return_value = finished
+            return result
+
+        with patch("requests.get", side_effect=request), patch(
+            "django.utils.timezone.now", return_value=start
+        ) as clock:
+            call_command("update_fan_trips", stdout=StringIO())
+        self.assertEqual(set(Trip.objects.values_list("searched_at", flat=True)), {finished})
+        output, _, _ = self.run_update(
+            football.json.return_value, transitous, now=start + timedelta(hours=24)
+        )
+        self.assertIn("reused: 2", output)
+        self.assertEqual(len(transitous.params_for("/v6/plan")), 2)
+
     def test_failed_search_preserves_options_and_retries_other_direction(self):
         matches = [match_data(2, "2027-01-06T20:30:00", 16)]
         transitous = FakeTransitous([itinerary(

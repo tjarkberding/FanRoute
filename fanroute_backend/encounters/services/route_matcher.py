@@ -1,5 +1,6 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from django.db import transaction
+from django.utils import timezone as django_timezone
 
 from football.models import Match
 from transport.models import Trip
@@ -37,15 +38,16 @@ def update_fan_trip(match: Match, direction: str, now: datetime, force: bool = F
     trip.searched_at = None
     trip.save(update_fields=["origin", "destination", "travel_date", "searched_at"])
 
-    earliest = match.kickoff - timedelta(hours=4) if outbound else (
-        match.kickoff + timedelta(hours=2, minutes=30)
+    kickoff = match.kickoff.astimezone(timezone.utc)
+    earliest = kickoff - timedelta(hours=4) if outbound else (
+        kickoff + timedelta(hours=2, minutes=30)
     )
-    latest = match.kickoff if outbound else match.kickoff + timedelta(hours=6, minutes=30)
+    latest = kickoff if outbound else kickoff + timedelta(hours=6, minutes=30)
     journeys = RailwayService().get_or_fetch_journeys(
         origin=origin,
         destination=destination,
-        earliest_time=earliest,
-        latest_time=latest,
+        earliest_time=earliest.astimezone(BERLIN_TIME),
+        latest_time=latest.astimezone(BERLIN_TIME),
         mode="arrival" if outbound else "departure",
         max_results=30,
         force_refresh=True,
@@ -54,7 +56,7 @@ def update_fan_trip(match: Match, direction: str, now: datetime, force: bool = F
     )
     with transaction.atomic():
         trip.journeys.set(journeys)
-        trip.searched_at = now
+        trip.searched_at = django_timezone.now()
         trip.searched_kickoff = match.kickoff
         trip.save(update_fields=["searched_at", "searched_kickoff"])
     return "updated"

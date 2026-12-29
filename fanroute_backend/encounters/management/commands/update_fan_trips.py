@@ -37,7 +37,9 @@ class Command(BaseCommand):
                 continue
             for direction in Trip.Direction:
                 try:
-                    result = update_fan_trip(match, direction, now, force=options["force"])
+                    result = update_fan_trip(
+                        match, direction, timezone.now(), force=options["force"]
+                    )
                 except (requests.RequestException, UnknownPlacesError) as exc:
                     self.stderr.write(
                         self.style.WARNING(f"Trip {match} ({direction}) failed: {exc}")
