@@ -200,5 +200,6 @@ cp .env.example .env
 | `DJANGO_SECRET_KEY` | insecure dev key | Django secret key. Set this in any shared or deployed environment. |
 | `DJANGO_DEBUG` | `true` | Set to `false` outside development. |
 | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated list of allowed hosts. |
+| `FAN_TRIPS_LEAGUE` | `bl1` | OpenLigaDB league used by `update_fan_trips`. |
 
 The project is still development-oriented: it uses SQLite and no authentication is configured for the API, so it is not production-ready.

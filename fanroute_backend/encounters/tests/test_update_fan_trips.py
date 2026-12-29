@@ -64,40 +64,25 @@ class UpdateFanTripsTests(TransactionTestCase):
         self.assertEqual(len(transitous.params_for("/v6/plan")), 2)
         self.assertIn("updated: 2", output)
 
-    def test_windows_include_both_ends_and_all_options(self):
+    def test_outbound_window_includes_both_ends_and_all_options(self):
         arrivals = [
             "2027-01-06T15:29:59Z", "2027-01-06T15:30:00Z",
             "2027-01-06T16:30:00Z", "2027-01-06T17:30:00Z",
             "2027-01-06T18:30:00Z", "2027-01-06T19:30:00Z",
             "2027-01-06T19:30:01Z",
         ]
-        departures = [
-            "2027-01-06T21:59:59Z", "2027-01-06T22:00:00Z",
-            "2027-01-06T23:00:00Z", "2027-01-07T00:00:00Z",
-            "2027-01-07T01:00:00Z", "2027-01-07T02:00:00Z",
-            "2027-01-07T02:00:01Z",
-        ]
         itineraries = [
             itinerary(start="2027-01-06T12:00:00Z", end=end, train=f"ICE {i}")
             for i, end in enumerate(arrivals)
-        ] + [
-            itinerary(start=start, end="2027-01-07T05:00:00Z", train=f"RE {i}")
-            for i, start in enumerate(departures)
         ]
         transitous = FakeTransitous(itineraries)
         self.run_update([match_data(2, "2027-01-06T20:30:00", 16)], transitous)
 
         outbound = Trip.objects.get(direction=Trip.Direction.OUTBOUND)
-        home = Trip.objects.get(direction=Trip.Direction.RETURN)
         self.assertEqual(outbound.journeys.count(), 5)
-        self.assertEqual(home.journeys.count(), 5)
         self.assertEqual(
             set(outbound.journeys.values_list("arrival_time", flat=True)),
             {datetime.fromisoformat(time.replace("Z", "+00:00")) for time in arrivals[1:-1]},
-        )
-        self.assertEqual(
-            set(home.journeys.values_list("departure_time", flat=True)),
-            {datetime.fromisoformat(time.replace("Z", "+00:00")) for time in departures[1:-1]},
         )
         plans = transitous.params_for("/v6/plan")
         self.assertEqual([p["numItineraries"] for p in plans], [30, 30])
@@ -108,7 +93,27 @@ class UpdateFanTripsTests(TransactionTestCase):
         self.assertEqual(plans[0]["fromPlace"], plans[1]["toPlace"])
         self.assertEqual(plans[0]["toPlace"], plans[1]["fromPlace"])
 
-    def test_reuse_empty_search_and_refresh_after_24_hours_force_and_reschedule(self):
+    def test_return_window_includes_both_ends_and_all_options(self):
+        departures = [
+            "2027-01-06T21:59:59Z", "2027-01-06T22:00:00Z",
+            "2027-01-06T23:00:00Z", "2027-01-07T00:00:00Z",
+            "2027-01-07T01:00:00Z", "2027-01-07T02:00:00Z",
+            "2027-01-07T02:00:01Z",
+        ]
+        itineraries = [
+            itinerary(start=start, end="2027-01-07T05:00:00Z", train=f"RE {i}")
+            for i, start in enumerate(departures)
+        ]
+        transitous = FakeTransitous(itineraries)
+        self.run_update([match_data(2, "2027-01-06T20:30:00", 16)], transitous)
+        home = Trip.objects.get(direction=Trip.Direction.RETURN)
+        self.assertEqual(home.journeys.count(), 5)
+        self.assertEqual(
+            set(home.journeys.values_list("departure_time", flat=True)),
+            {datetime.fromisoformat(time.replace("Z", "+00:00")) for time in departures[1:-1]},
+        )
+
+    def test_recent_empty_search_is_reused(self):
         matches = [match_data(2, "2027-01-06T20:30:00", 16)]
         transitous = FakeTransitous()
         self.run_update(matches, transitous)
@@ -117,13 +122,27 @@ class UpdateFanTripsTests(TransactionTestCase):
         self.assertEqual(len(transitous.params_for("/v6/plan")), 2)
         self.assertEqual(JourneySearch.objects.count(), 2)
 
+    def test_empty_search_refreshes_after_24_hours(self):
+        matches = [match_data(2, "2027-01-06T20:30:00", 16)]
+        transitous = FakeTransitous()
+        self.run_update(matches, transitous)
         self.run_update(matches, transitous, now=self.now + timedelta(hours=24))
         self.assertEqual(len(transitous.params_for("/v6/plan")), 4)
-        self.run_update(matches, transitous, now=self.now + timedelta(hours=25), force=True)
-        self.assertEqual(len(transitous.params_for("/v6/plan")), 6)
+
+    def test_force_refreshes_empty_search(self):
+        matches = [match_data(2, "2027-01-06T20:30:00", 16)]
+        transitous = FakeTransitous()
+        self.run_update(matches, transitous)
+        self.run_update(matches, transitous, now=self.now + timedelta(hours=1), force=True)
+        self.assertEqual(len(transitous.params_for("/v6/plan")), 4)
+
+    def test_reschedule_refreshes_search_and_trip_date(self):
+        matches = [match_data(2, "2027-01-06T20:30:00", 16)]
+        transitous = FakeTransitous()
+        self.run_update(matches, transitous)
         matches[0]["matchDateTime"] = "2027-01-07T00:30:00"
-        self.run_update(matches, transitous, now=self.now + timedelta(hours=25, minutes=1))
-        self.assertEqual(len(transitous.params_for("/v6/plan")), 8)
+        self.run_update(matches, transitous, now=self.now + timedelta(hours=1))
+        self.assertEqual(len(transitous.params_for("/v6/plan")), 4)
         self.assertEqual(set(Trip.objects.values_list("travel_date", flat=True)), {
             datetime(2027, 1, 7).date()
         })
@@ -285,6 +304,53 @@ class UpdateFanTripsTests(TransactionTestCase):
         self.assertEqual(len(transitous.params_for("/v6/plan")), 2)
 
     def test_football_timeout_changes_nothing(self):
-        with self.assertRaisesMessage(CommandError, "OpenLigaDB request failed"):
-            self.run_update([], FakeTransitous(), football_error=requests.Timeout("timed out"))
+        with patch("requests.get", side_effect=requests.Timeout("timed out")) as get:
+            with self.assertRaisesMessage(CommandError, "OpenLigaDB request failed"):
+                call_command("update_fan_trips", stdout=StringIO())
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual(get.call_args.kwargs["timeout"], 10)
         self.assertFalse(Match.objects.exists())
+
+    def test_postponed_match_is_reconciled_without_a_selected_matchday(self):
+        self.run_update([match_data(1, "2027-01-06T20:30:00", 16)], FakeTransitous())
+        match = match_data(1, "2027-02-02T20:30:00", 16)
+        match["group"] = None
+        transitous = FakeTransitous()
+        output, _, urls = self.run_update([match], transitous)
+        self.assertIn("No future matches", output)
+        self.assertEqual(Match.objects.get(external_id=1).kickoff,
+                         datetime(2027, 2, 2, 19, 30, tzinfo=timezone.utc))
+        self.assertEqual(set(Trip.objects.values_list("travel_date", flat=True)), {
+            datetime(2027, 2, 2).date()
+        })
+        self.assertEqual(len(urls), 1)
+        self.assertFalse(transitous.requests)
+
+    def test_postponed_same_day_preserves_options_and_search_time(self):
+        self.run_update([match_data(1, "2027-01-06T20:30:00", 16)], FakeTransitous([itinerary(
+            start="2027-01-06T12:00:00Z", end="2027-01-06T17:00:00Z"
+        )]))
+        trip = Trip.objects.get(direction=Trip.Direction.OUTBOUND)
+        old_ids = set(trip.journeys.values_list("pk", flat=True))
+        old_searched = trip.searched_at
+        matches = [
+            match_data(1, "2027-01-06T22:30:00", 16),
+            match_data(2, "2027-01-06T19:00:00", 17),
+        ]
+        self.run_update(matches, FakeTransitous())
+        trip.refresh_from_db()
+        self.assertEqual(set(trip.journeys.values_list("pk", flat=True)), old_ids)
+        self.assertEqual(trip.searched_at, old_searched)
+        self.assertEqual(Match.objects.get(external_id=1).kickoff.hour, 21)
+
+    def test_past_trips_are_not_reconciled(self):
+        self.run_update([match_data(1, "2027-01-06T20:30:00", 16)], FakeTransitous())
+        postponed = match_data(1, "2027-02-02T20:30:00", 16)
+        postponed["group"] = None
+        self.run_update([postponed], FakeTransitous(),
+                        now=datetime(2027, 1, 8, tzinfo=timezone.utc))
+        self.assertEqual(Match.objects.get(external_id=1).kickoff,
+                         datetime(2027, 1, 6, 19, 30, tzinfo=timezone.utc))
+        self.assertEqual(set(Trip.objects.values_list("travel_date", flat=True)), {
+            datetime(2027, 1, 6).date()
+        })

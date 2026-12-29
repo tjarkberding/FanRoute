@@ -216,7 +216,10 @@ class RailwayService:
             timeout=REQUEST_TIMEOUT,
         )
         response.raise_for_status()
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise MalformedTransitousResponse("Invalid JSON") from exc
 
     def get_and_save_journeys(
         self,
@@ -249,7 +252,22 @@ class RailwayService:
             "language": "de",
             "numResults": 10,
         }
-        return best_match(self._get("/v1/geocode", params), query)
+        matches = self._get("/v1/geocode", params)
+        if not isinstance(matches, list):
+            raise MalformedTransitousResponse("Invalid geocode response")
+        for match in matches:
+            if (
+                not isinstance(match, dict)
+                or not isinstance(match.get("name"), str)
+                or not isinstance(match.get("id"), str)
+                or not isinstance(match.get("country"), str)
+                or not isinstance(match.get("importance", 0), (int, float))
+                or not isinstance(match.get("areas", []), list)
+                or any(not isinstance(area, dict) for area in match.get("areas", []))
+                or any(not isinstance(area.get("name"), str) for area in match.get("areas", []))
+            ):
+                raise MalformedTransitousResponse("Invalid geocode match")
+        return best_match(matches, query)
 
     def _find_endpoints(
         self, origin: str, destination: str, cache_stations: bool = False

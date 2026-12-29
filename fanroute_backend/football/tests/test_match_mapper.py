@@ -82,6 +82,19 @@ class MatchMapperTestCase(TestCase):
 
         self.assertEqual(match.kickoff.isoformat(), "2026-03-16T19:30:00+00:00")
 
+    def test_save_match_does_not_replace_existing_teams(self):
+        data = {
+            "id": 12345,
+            "home_team": "FC Bayern München",
+            "away_team": "Borussia Dortmund",
+            "kickoff": datetime(2026, 3, 15, tzinfo=timezone.utc),
+        }
+        match = self.mapper.save_match(data)
+        original_teams = (match.home_team_id, match.away_team_id)
+        data.update(home_team="RB Leipzig", away_team="FC St. Pauli")
+        match = self.mapper.save_match(data)
+        self.assertEqual((match.home_team_id, match.away_team_id), original_teams)
+
     def test_save_match_accesses_location_via_home_team(self):
         """Test that match location can be accessed via home_team.hometown."""
         api_data = {
