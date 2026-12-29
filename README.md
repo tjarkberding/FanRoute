@@ -69,6 +69,10 @@ python manage.py migrate
 python manage.py runserver
 ```
 
+On startup, the server updates Fan group Trips in the background by contacting OpenLigaDB and
+Transitous. Set `FAN_TRIPS_UPDATE_ON_START=false` in `fanroute_backend/.env` or the environment
+to disable this automatic update. File-change reloads do not trigger another update.
+
 The API is available at `http://127.0.0.1:8000/api/`.
 
 Django's admin interface is available at `http://127.0.0.1:8000/admin/`.
@@ -201,5 +205,6 @@ cp .env.example .env
 | `DJANGO_DEBUG` | `true` | Set to `false` outside development. |
 | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated list of allowed hosts. |
 | `FAN_TRIPS_LEAGUE` | `bl1` | OpenLigaDB league used by `update_fan_trips`. |
+| `FAN_TRIPS_UPDATE_ON_START` | `true` | Set to `false` to disable the development server's startup update. |
 
 The project is still development-oriented: it uses SQLite and no authentication is configured for the API, so it is not production-ready.
