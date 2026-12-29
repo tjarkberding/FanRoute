@@ -61,6 +61,7 @@ def leg(origin, destination, start, end, train="ICE 1107", mode="HIGHSPEED_RAIL"
         "to": destination,
         "startTime": start,
         "endTime": end,
+        "intermediateStops": [],
     }
 
 

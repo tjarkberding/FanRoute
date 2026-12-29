@@ -4,6 +4,12 @@ export interface Station {
   ibnr: string;
 }
 
+export interface LegStop {
+  station: Station;
+  arrival_time: string | null;
+  departure_time: string | null;
+}
+
 export interface Leg {
   id: number;
   origin: Station;
@@ -13,6 +19,8 @@ export interface Leg {
   train_type: string;
   train_number: string;
   sequence: number;
+  stops?: LegStop[];
+  stops_loaded?: boolean;
 }
 
 export interface Journey {

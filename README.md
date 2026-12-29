@@ -154,6 +154,14 @@ Find encounters for a trip:
 python manage.py find_encounters --trip_id <id>
 ```
 
+Refresh the next Matchday's Fan group Trips, including intermediate stops:
+
+```bash
+python manage.py update_fan_trips --force
+```
+
+Fan group Trips searched before intermediate stops were saved need a fresh search to include them.
+
 ## Tests
 
 Run the complete test suite:

@@ -1,5 +1,6 @@
 """Which Journeys answered which search."""
 from django.db import transaction
+from django.db.models import Q
 
 from transport.models import Journey, JourneySearch
 
@@ -16,7 +17,11 @@ class JourneyCache:
         if not record:
             return None
         journeys = list(self._ordered(record.journeys, search))
-        return journeys if record.journey_count == len(journeys) else None
+        if record.journey_count != len(journeys):
+            return None
+        if record.journeys.filter(Q(legs__isnull=True) | Q(legs__stops_loaded=False)).exists():
+            return None
+        return journeys
 
     @transaction.atomic
     def store(

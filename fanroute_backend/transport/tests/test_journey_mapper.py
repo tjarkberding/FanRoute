@@ -298,6 +298,23 @@ class CreateJourneysTestCase(TestCase):
     def setUp(self):
         self.mapper = JourneyMapper()
 
+    def test_existing_multileg_journey_gets_stops_on_matching_legs(self):
+        first = make_leg(destination_id="B", arrival="2026-03-15T16:15:00+01:00")
+        second = make_leg(origin_id="B", departure="2026-03-15T16:30:00+01:00")
+        data = make_journey(first, {"mode": "WALK"}, second)
+        original = self.mapper.create_journeys([data])[0]
+        first["intermediateStops"] = [
+            {"stopId": "A1", "scheduledArrival": "2026-03-15T16:00:00+01:00"}
+        ]
+        second["intermediateStops"] = [
+            {"stopId": "B1", "scheduledDeparture": "2026-03-15T17:00:00+01:00"}
+        ]
+        refreshed = self.mapper.create_journeys([data])[0]
+        self.assertEqual(original.pk, refreshed.pk)
+        legs = list(refreshed.legs.all())
+        self.assertEqual([leg.stops.get().station.stop_id for leg in legs], ["A1", "B1"])
+        self.assertTrue(all(leg.stops_loaded for leg in legs))
+
     def test_create_journeys_from_multiple_api_journeys(self):
         api_data = [SINGLE_LEG_JOURNEY, TWO_LEG_JOURNEY]
         journeys = self.mapper.create_journeys(api_data)

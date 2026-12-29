@@ -12,9 +12,16 @@ class StationSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "ibnr"]
 
 
+class LegStopSerializer(serializers.Serializer):
+    station = StationSerializer(read_only=True)
+    arrival_time = serializers.DateTimeField(allow_null=True)
+    departure_time = serializers.DateTimeField(allow_null=True)
+
+
 class LegSerializer(serializers.ModelSerializer):
     origin = StationSerializer(read_only=True)
     destination = StationSerializer(read_only=True)
+    stops = LegStopSerializer(many=True, read_only=True)
 
     class Meta:
         model = Leg
@@ -27,6 +34,8 @@ class LegSerializer(serializers.ModelSerializer):
             "train_type",
             "train_number",
             "sequence",
+            "stops_loaded",
+            "stops",
         ]
 
 

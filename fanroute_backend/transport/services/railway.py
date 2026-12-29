@@ -9,7 +9,7 @@ from django.core.cache import cache
 
 from transport.models import Journey, JourneySearch
 from transport.services.journey_cache import JourneyCache
-from transport.services.mapper import JourneyMapper
+from transport.services.mapper import JourneyMapper, intermediate_stops
 from transport.services.station_identity import station_key
 from transport.services.station_lookup import best_match, city_query, with_umlauts
 
@@ -47,6 +47,10 @@ def _validate_itineraries(response: Any) -> list[dict]:
                 raise MalformedTransitousResponse("Invalid leg")
             if leg.get("mode") == "WALK":
                 continue
+            try:
+                intermediate_stops(leg)
+            except ValueError as exc:
+                raise MalformedTransitousResponse(str(exc)) from exc
             for key in ("from", "to"):
                 place = leg.get(key)
                 if not isinstance(place, dict):

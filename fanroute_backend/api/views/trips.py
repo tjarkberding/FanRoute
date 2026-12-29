@@ -6,6 +6,7 @@ from transport.models import Trip
 from encounters.services.encounter_finder import find_encounters_for_trip
 from api.serializers.transport import TripSerializer
 from api.serializers.encounters import EncounterSerializer
+from api.prefetch import JOURNEY_DETAIL_PREFETCHES
 
 
 class TripViewSet(viewsets.ModelViewSet):
@@ -15,7 +16,7 @@ class TripViewSet(viewsets.ModelViewSet):
     """
 
     queryset = Trip.objects.filter(trip_type=Trip.TripType.USER).prefetch_related(
-        "journeys"
+        *[f"journeys__{path}" for path in JOURNEY_DETAIL_PREFETCHES]
     )
     serializer_class = TripSerializer
 

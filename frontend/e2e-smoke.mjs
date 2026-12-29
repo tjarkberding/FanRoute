@@ -84,6 +84,45 @@ const separateStretches = [
   { ...encounter, legs: [firstLeg], journey_ids: [60] },
   { ...encounter, legs: [longJourney.legs[3]], journey_ids: [60] },
 ];
+const hamm = station(6, "Hamm");
+const dortmund = station(7, "Dortmund");
+const muenchen = station(8, "München");
+const stop = (station, arrival_time, departure_time) => ({ station, arrival_time, departure_time });
+const at = (time) => `2026-10-10T${time}:00+02:00`;
+const partialLeg = {
+  ...leg(70, frankfurt, muenchen, at("08:00"), at("12:00"), "700", 0),
+  stops: [
+    stop(hamm, at("09:00"), at("09:05")),
+    stop(dortmund, at("10:00"), at("10:05")),
+    stop(ulm, at("11:00"), at("11:05")),
+  ],
+};
+const clipped = (id, origin, destination, departure, arrival) =>
+  leg(id, origin, destination, at(departure), at(arrival), "700", 0);
+const partialOption = { id: 700, departure_time: at("08:00"), legs: [{ ...partialLeg, id: 701 }], includes_stretch: true };
+const partialEncounters = [
+  { ...encounter, legs: [clipped(800, hamm, dortmund, "09:05", "10:00")], journey_ids: [70], fan_options: [partialOption] },
+  { ...encounter, legs: [clipped(801, dortmund, ulm, "10:05", "11:00")], journey_ids: [70], fan_options: [partialOption] },
+  { ...encounter, legs: [clipped(802, ulm, muenchen, "11:06", "12:00")], journey_ids: [70], fan_options: [partialOption] },
+  { ...encounter, legs: [{ ...clipped(803, hamm, muenchen, "09:05", "12:00"), train_type: "IC" }], journey_ids: [70], fan_options: [partialOption] },
+  { ...encounter, legs: [clipped(804, ulm, hamm, "11:05", "09:00")], journey_ids: [70], fan_options: [partialOption] },
+  { ...encounter, legs: [{ ...clipped(805, hamm, muenchen, "09:05", "12:00"),
+    stops: [stop(dortmund, at("10:01"), at("10:05")), stop(ulm, at("11:00"), at("11:05"))] }], journey_ids: [70], fan_options: [partialOption] },
+];
+const connectingLeg = {
+  ...leg(71, muenchen, stuttgart, at("12:10"), at("14:00"), "701", 1),
+  stops: [stop(augsburg, at("13:00"), at("13:05"))],
+};
+const connectingOption = { id: 710, departure_time: at("08:00"), legs: [
+  { ...partialLeg, id: 711 }, { ...connectingLeg, id: 712 },
+], includes_stretch: true };
+const connectingEncounter = {
+  ...encounter, journey_ids: [71], fan_options: [connectingOption],
+  legs: [
+    { ...clipped(810, hamm, muenchen, "09:05", "12:00"), stops: partialLeg.stops.slice(1) },
+    { ...connectingLeg, id: 811, destination: augsburg, arrival_time: at("13:00"), stops: [] },
+  ],
+};
 
 /** Width in CSS pixels at which `element` is painted, `offset` pixels below its top (or above its bottom if negative). */
 const paintedWidth = (locator, offset) => locator.evaluate((element, offset) => {
@@ -435,6 +474,67 @@ try {
     for (const row of [4, 5]) assert.equal(await lane(row, 0).count(), 0, "No line between separate stretches");
     assert.equal(await lane(0, 0).innerText(), "1");
     assert.equal(await lane(6, 0).innerText(), "1", "A separate stretch repeats the number");
+
+    mockTrips = [trip(7, [journey(70, [partialLeg])])];
+    mockEncounters = partialEncounters;
+    await page.reload();
+    await page.getByRole("button", { name: /Frankfurt → München/ }).click();
+    await page.getByText("6 mögliche Begegnungen:").waitFor();
+    assert.equal(await rows(0).count(), 5);
+    for (const [index, expected] of [
+      [0, /08:00\s+Frankfurt/], [1, /09:05\s+Hamm/], [2, /10:05\s+Dortmund/],
+      [3, /11:00\s+Ulm/], [4, /12:00\s+München/],
+    ]) assert.match(await rows(0).nth(index).innerText(), expected);
+    assert.equal(await lane(0, 0).count(), 0);
+    await assertWidth(line(1), -2, 6, "Partial stretch starts at Hamm");
+    await assertWidth(line(2), -2, 6, "Next stretch starts where the previous ends");
+    assert.equal(await lane(4, 0).count(), 0, "A mismatching stop time must not extend the line");
+    await groups.nth(0).getByRole("button", { name: /Fans von Stuttgart/ }).click();
+    assert.match(await groups.nth(0).getByRole("list", { name: "Fahrt der Fans" }).innerText(), /gemeinsam Hamm → Dortmund/i);
+    assert.match(await groups.nth(0).getByRole("list", { name: "Fahrt der Fans" }).innerText(), /gemeinsam Dortmund → Ulm/i);
+    assert.doesNotMatch(await groups.nth(0).getByRole("list", { name: "Fahrt der Fans" }).innerText(), /gemeinsam Ulm → München/i);
+
+    mockTrips = [trip(8, [journey(71, [partialLeg, connectingLeg])])];
+    mockEncounters = [connectingEncounter];
+    await page.reload();
+    await page.getByRole("button", { name: /Frankfurt → München/ }).click();
+    await page.getByText("1 mögliche Begegnung:").waitFor();
+    assert.equal(await rows(0).count(), 6);
+    assert.match(await rows(0).nth(4).innerText(), /13:00\s+Augsburg/);
+    await assertWidth(line(1), -2, 6, "Partial stretch starts on the first train");
+    await assertWidth(line(2), -2, 6, "Partial stretch continues across the change");
+    await assertWidth(line(3), -2, 6, "Partial stretch continues on the second train");
+    assert.equal(await lane(5, 0).count(), 0);
+    await groups.nth(0).getByRole("button", { name: /Fans von Stuttgart/ }).click();
+    assert.match(await groups.nth(0).getByRole("list", { name: "Fahrt der Fans" }).innerText(), /gemeinsam Hamm → München/i);
+    assert.match(await groups.nth(0).getByRole("list", { name: "Fahrt der Fans" }).innerText(), /gemeinsam München → Augsburg/i);
+
+    mockTrips = [trip(9, [journey(70, [partialLeg])])];
+    for (const [shared, fanLeg] of [
+      [{ ...partialLeg, stops: [], stops_loaded: false }, { ...partialLeg, stops_loaded: true }],
+      [{ ...partialLeg, stops_loaded: true }, { ...partialLeg, stops: [], stops_loaded: false }],
+    ]) {
+      mockEncounters = [{ ...encounter, legs: [shared], journey_ids: [70],
+        fan_options: [{ ...partialOption, legs: [fanLeg] }] }];
+      await page.reload();
+      await page.getByRole("button", { name: /Frankfurt → München/ }).click();
+      await page.getByText("1 mögliche Begegnung:").waitFor();
+      await assertWidth(line(0), -2, 6, "A whole-Leg match tolerates mixed legacy stop data");
+      await groups.nth(0).getByRole("button", { name: /Fans von Stuttgart/ }).click();
+      assert.equal(await groups.nth(0).getByText("Gemeinsame Strecke", { exact: true }).count(), 1);
+    }
+
+    mockTrips = [trip(9, [journey(70, [{ ...partialLeg, stops_loaded: true }])])];
+    mockEncounters = [{ ...encounter, journey_ids: [70],
+      legs: [{ ...partialLeg, stops_loaded: true,
+        stops: [stop(hamm, at("09:00"), at("09:05")), stop(ulm, at("11:00"), at("11:05"))] }],
+      fan_options: [{ ...partialOption, legs: [{ ...partialLeg, stops_loaded: true }] }] }];
+    await page.reload();
+    await page.getByRole("button", { name: /Frankfurt → München/ }).click();
+    await page.getByText("1 mögliche Begegnung:").waitFor();
+    assert.equal(await timetables.locator("svg path").count(), 0, "Different loaded stop sequences do not match");
+    await groups.nth(0).getByRole("button", { name: /Fans von Stuttgart/ }).click();
+    assert.equal(await groups.nth(0).getByText("Gemeinsame Strecke", { exact: true }).count(), 0);
 
     mockTrips = trips;
     mockEncounters = [];
