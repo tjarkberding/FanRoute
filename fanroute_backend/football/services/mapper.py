@@ -2,9 +2,9 @@ from football.models import Match, Team
 
 
 class MatchMapper:
-    def get_or_create_match(self, api_data: dict) -> Match:
-        home_team = self._get_or_create_team(api_data["home_team"])
-        away_team = self._get_or_create_team(api_data["away_team"])
+    def save_match(self, api_data: dict) -> Match:
+        home_team = self._save_team(api_data["home_team"])
+        away_team = self._save_team(api_data["away_team"])
 
         match, created = Match.objects.get_or_create(
             external_id=api_data["id"],
@@ -19,7 +19,7 @@ class MatchMapper:
             match.save(update_fields=["kickoff"])
         return match
 
-    def _get_or_create_team(self, team_name: str) -> Team:
+    def _save_team(self, team_name: str) -> Team:
         team_to_city = {
             "Borussia Dortmund": "Dortmund",
             "Borussia Mönchengladbach": "Mönchengladbach",

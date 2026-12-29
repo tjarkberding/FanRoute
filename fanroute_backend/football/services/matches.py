@@ -44,7 +44,7 @@ class FootballService:
                     "id": match.get("matchID"),
                     "home_team": match.get("team1", {}).get("teamName"),
                     "away_team": match.get("team2", {}).get("teamName"),
-                    "kickoff": kickoff.isoformat()
+                    "kickoff": kickoff
                 })
         
         return filtered_matches
